@@ -1,17 +1,20 @@
 import asyncio
+import contextlib
 import copy
 import logging
 import os
 import re
+import signal
 import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import aiosqlite
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -20,24 +23,27 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 from telethon.errors import (
     FloodWaitError,
     InviteHashExpiredError,
     InviteHashInvalidError,
     UserAlreadyParticipantError,
 )
-from telethon.sessions import StringSession
 from telethon.tl.functions.messages import CheckChatInviteRequest, ImportChatInviteRequest
 from telethon.tl.types import (
     Channel,
     Chat,
     ChatInviteAlready,
+    Message as TelethonMessage,
     MessageEntityTextUrl,
     MessageEntityUrl,
     TypeMessageEntity,
 )
-from telethon.tl.types import Message as TelethonMessage
 
+# ==============================================================================
+# 1. KONFIGURATSIYA VA LOGLASH
+# ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent
 LOGS_DIR = BASE_DIR / "logs"
 LOGS_DIR.mkdir(exist_ok=True)
@@ -50,48 +56,59 @@ class Config:
     bot_token: str
     api_id: int
     api_hash: str
-    string_session: str
     session_name: str
     admin_id: int
     db_path: str
-    port: int
+    session_string: str = ""
+    album_delay: float = 1.6
+    max_retries: int = 3
 
 
 def load_config() -> Config:
-    bot_token = os.getenv("BOT_TOKEN", "").strip()
-    api_id_raw = os.getenv("API_ID", "").strip()
-    api_hash = os.getenv("API_HASH", "").strip()
-    string_session = os.getenv("STRING_SESSION", "").strip()
+    bot_token = os.getenv("BOT_TOKEN", "8818998082:AAHYHJI3aHrj7h5vSFMnNPqMk2CgPStjxAA").strip()
+    api_id_raw = os.getenv("API_ID", "34574780").strip()
+    api_hash = os.getenv("API_HASH", "1327d16c4146c9204e636468409eb55d").strip()
     session_name = os.getenv("SESSION_NAME", "userbot_session").strip()
-    admin_id_raw = os.getenv("ADMIN_ID", "").strip()
+    admin_id_raw = os.getenv("ADMIN_ID", "7628857224").strip()
     db_path = os.getenv("DB_PATH", str(BASE_DIR / "autopost.db")).strip()
-    port = int(os.getenv("PORT", "10000").strip() or "10000")
 
-    if not bot_token or not api_id_raw or not api_hash or not admin_id_raw:
-        raise ValueError("BOT_TOKEN, API_ID, API_HASH va ADMIN_ID envda bo'lishi shart!")
+    if not all([bot_token, api_id_raw, api_hash, admin_id_raw]):
+        raise ValueError(
+            "Environment yoki .env faylida BOT_TOKEN, API_ID, API_HASH va ADMIN_ID to'liq kiritilishi shart!"
+        )
+
+    try:
+        api_id = int(api_id_raw)
+        admin_id = int(admin_id_raw)
+    except ValueError as exc:
+        raise ValueError("API_ID va ADMIN_ID butun son bo'lishi kerak!") from exc
 
     return Config(
         bot_token=bot_token,
-        api_id=int(api_id_raw),
+        api_id=api_id,
         api_hash=api_hash,
-        string_session=string_session,
         session_name=str(BASE_DIR / session_name),
-        admin_id=int(admin_id_raw),
+        admin_id=admin_id,
         db_path=db_path,
-        port=port,
+        session_string=os.getenv("SESSION_STRING", "").strip(),
     )
 
 
 def setup_logging() -> logging.Logger:
     log_file = LOGS_DIR / "bot.log"
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
-        handlers=[
-            logging.FileHandler(log_file, encoding="utf-8"),
-            logging.StreamHandler(),
-        ],
+    formatter = logging.Formatter(
+        "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
     )
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    if not root.handlers:
+        file_handler = logging.FileHandler(log_file, encoding="utf-8")
+        file_handler.setFormatter(formatter)
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        root.addHandler(file_handler)
+        root.addHandler(stream_handler)
+
     logging.getLogger("telethon").setLevel(logging.WARNING)
     logging.getLogger("aiogram").setLevel(logging.INFO)
     return logging.getLogger("AutoPostManager")
@@ -100,14 +117,37 @@ def setup_logging() -> logging.Logger:
 logger = setup_logging()
 
 
+# ==============================================================================
+# 2. MA'LUMOTLAR BAZASI (SQLite + aiosqlite + WAL)
+# ==============================================================================
 class Database:
     def __init__(self, db_path: str):
         self.db_path = db_path
+        self._conn: Optional[aiosqlite.Connection] = None
+        self._lock = asyncio.Lock()
 
-    async def init(self) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            await db.executescript(
+    async def connect(self) -> None:
+        self._conn = await aiosqlite.connect(self.db_path)
+        self._conn.row_factory = aiosqlite.Row
+        await self._conn.execute("PRAGMA journal_mode = WAL;")
+        await self._conn.execute("PRAGMA foreign_keys = ON;")
+        await self._conn.execute("PRAGMA synchronous = NORMAL;")
+        await self._init_schema()
+
+    async def close(self) -> None:
+        if self._conn:
+            await self._conn.close()
+            self._conn = None
+
+    @property
+    def conn(self) -> aiosqlite.Connection:
+        if not self._conn:
+            raise RuntimeError("Database ulanmagan. Avval connect() chaqiring.")
+        return self._conn
+
+    async def _init_schema(self) -> None:
+        async with self._lock:
+            await self.conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS target_channels (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -157,6 +197,9 @@ class Database:
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(source_chat_id, source_msg_id)
                 );
+
+                CREATE INDEX IF NOT EXISTS idx_processed_status_id
+                    ON processed_posts(status, id DESC);
                 """
             )
             defaults = {
@@ -166,30 +209,40 @@ class Database:
                 "add_link_if_none": "0",
             }
             for k, v in defaults.items():
-                await db.execute(
+                await self.conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v)
                 )
-            await db.commit()
+            await self.conn.commit()
 
     async def get_setting(self, key: str, default: str = "") -> str:
-        async with aiosqlite.connect(self.db_path) as db:
-            async with db.execute("SELECT value FROM settings WHERE key = ?", (key,)) as cur:
+        async with self._lock:
+            async with self.conn.execute(
+                "SELECT value FROM settings WHERE key = ?", (key,)
+            ) as cur:
                 row = await cur.fetchone()
-                return row[0] if row else default
+                return row["value"] if row else default
 
     async def set_setting(self, key: str, value: str) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        async with self._lock:
+            await self.conn.execute(
+                """
+                INSERT INTO settings (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
                 (key, value),
             )
-            await db.commit()
+            await self.conn.commit()
 
     async def add_target_channel(
-        self, chat_id: int, title: str, username: Optional[str], invite_link: Optional[str], is_private: bool
+        self,
+        chat_id: int,
+        title: str,
+        username: Optional[str],
+        invite_link: Optional[str],
+        is_private: bool,
     ) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
+        async with self._lock:
+            await self.conn.execute(
                 """
                 INSERT INTO target_channels (chat_id, title, username, invite_link, is_private)
                 VALUES (?, ?, ?, ?, ?)
@@ -201,19 +254,25 @@ class Database:
                 """,
                 (chat_id, title, username, invite_link, int(is_private)),
             )
-            await db.commit()
+            await self.conn.commit()
 
     async def get_target_channels(self) -> List[Dict[str, Any]]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute("SELECT * FROM target_channels ORDER BY id DESC") as cur:
+        async with self._lock:
+            async with self.conn.execute(
+                "SELECT * FROM target_channels ORDER BY id DESC"
+            ) as cur:
                 return [dict(r) for r in await cur.fetchall()]
 
     async def delete_target_channel(self, chat_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute("UPDATE source_channels SET target_chat_id = NULL WHERE target_chat_id = ?", (chat_id,))
-            await db.execute("DELETE FROM target_channels WHERE chat_id = ?", (chat_id,))
-            await db.commit()
+        async with self._lock:
+            await self.conn.execute(
+                "UPDATE source_channels SET target_chat_id = NULL WHERE target_chat_id = ?",
+                (chat_id,),
+            )
+            await self.conn.execute(
+                "DELETE FROM target_channels WHERE chat_id = ?", (chat_id,)
+            )
+            await self.conn.commit()
 
     async def add_source_channel(
         self,
@@ -224,8 +283,8 @@ class Database:
         is_private: bool,
         target_chat_id: Optional[int] = None,
     ) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
+        async with self._lock:
+            await self.conn.execute(
                 """
                 INSERT INTO source_channels (chat_id, title, username, invite_link, is_private, target_chat_id)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -238,20 +297,19 @@ class Database:
                 """,
                 (chat_id, title, username, invite_link, int(is_private), target_chat_id),
             )
-            await db.commit()
+            await self.conn.commit()
 
     async def bind_source_to_target(self, source_chat_id: int, target_chat_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
+        async with self._lock:
+            await self.conn.execute(
                 "UPDATE source_channels SET target_chat_id = ? WHERE chat_id = ?",
                 (target_chat_id, source_chat_id),
             )
-            await db.commit()
+            await self.conn.commit()
 
     async def get_source_channels(self) -> List[Dict[str, Any]]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(
+        async with self._lock:
+            async with self.conn.execute(
                 """
                 SELECT s.*, t.title AS target_title, t.username AS target_username
                 FROM source_channels s
@@ -262,43 +320,50 @@ class Database:
                 return [dict(r) for r in await cur.fetchall()]
 
     async def get_source_by_chat_id(self, chat_id: int) -> Optional[Dict[str, Any]]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute("SELECT * FROM source_channels WHERE chat_id = ?", (chat_id,)) as cur:
+        async with self._lock:
+            async with self.conn.execute(
+                "SELECT * FROM source_channels WHERE chat_id = ?", (chat_id,)
+            ) as cur:
                 row = await cur.fetchone()
                 return dict(row) if row else None
 
     async def delete_source_channel(self, chat_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute("DELETE FROM source_channels WHERE chat_id = ?", (chat_id,))
-            await db.commit()
+        async with self._lock:
+            await self.conn.execute(
+                "DELETE FROM source_channels WHERE chat_id = ?", (chat_id,)
+            )
+            await self.conn.commit()
 
     async def add_link_rule(self, old_url: str, new_url: str) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
+        async with self._lock:
+            await self.conn.execute(
                 """
                 INSERT INTO link_rules (old_url, new_url) VALUES (?, ?)
                 ON CONFLICT(old_url) DO UPDATE SET new_url = excluded.new_url
                 """,
                 (old_url.strip(), new_url.strip()),
             )
-            await db.commit()
+            await self.conn.commit()
 
     async def get_link_rules(self) -> List[Dict[str, Any]]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute("SELECT * FROM link_rules ORDER BY id DESC") as cur:
+        async with self._lock:
+            async with self.conn.execute(
+                "SELECT * FROM link_rules ORDER BY id DESC"
+            ) as cur:
                 return [dict(r) for r in await cur.fetchall()]
 
     async def delete_link_rule(self, rule_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute("DELETE FROM link_rules WHERE id = ?", (rule_id,))
-            await db.commit()
+        async with self._lock:
+            await self.conn.execute("DELETE FROM link_rules WHERE id = ?", (rule_id,))
+            await self.conn.commit()
 
     async def is_post_processed(self, source_chat_id: int, source_msg_id: int) -> bool:
-        async with aiosqlite.connect(self.db_path) as db:
-            async with db.execute(
-                "SELECT 1 FROM processed_posts WHERE source_chat_id = ? AND source_msg_id = ?",
+        async with self._lock:
+            async with self.conn.execute(
+                """
+                SELECT 1 FROM processed_posts
+                WHERE source_chat_id = ? AND source_msg_id = ? AND status = 'success'
+                """,
                 (source_chat_id, source_msg_id),
             ) as cur:
                 return (await cur.fetchone()) is not None
@@ -316,48 +381,76 @@ class Database:
     ) -> None:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         preview = (caption_preview or "")[:100]
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
+        async with self._lock:
+            await self.conn.execute(
                 """
-                INSERT OR REPLACE INTO processed_posts
+                INSERT INTO processed_posts
                 (source_chat_id, source_msg_id, target_chat_id, grouped_id, post_type, caption_preview, status, error_msg, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_chat_id, source_msg_id) DO UPDATE SET
+                    target_chat_id = excluded.target_chat_id,
+                    grouped_id = excluded.grouped_id,
+                    post_type = excluded.post_type,
+                    caption_preview = excluded.caption_preview,
+                    status = excluded.status,
+                    error_msg = excluded.error_msg,
+                    created_at = excluded.created_at
                 """,
-                (source_chat_id, source_msg_id, target_chat_id, grouped_id, post_type, preview, status, error_msg, now),
+                (
+                    source_chat_id,
+                    source_msg_id,
+                    target_chat_id,
+                    grouped_id,
+                    post_type,
+                    preview,
+                    status,
+                    error_msg[:300] if error_msg else None,
+                    now,
+                ),
             )
-            await db.commit()
+            await self.conn.commit()
 
     async def get_recent_posts(self, limit: int = 10) -> List[Dict[str, Any]]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute("SELECT * FROM processed_posts ORDER BY id DESC LIMIT ?", (limit,)) as cur:
+        async with self._lock:
+            async with self.conn.execute(
+                "SELECT * FROM processed_posts ORDER BY id DESC LIMIT ?", (limit,)
+            ) as cur:
                 return [dict(r) for r in await cur.fetchall()]
 
     async def get_stats(self) -> Dict[str, Any]:
-        async with aiosqlite.connect(self.db_path) as db:
-            async with db.execute("SELECT COUNT(*) FROM source_channels") as cur:
+        async with self._lock:
+            async with self.conn.execute("SELECT COUNT(*) FROM source_channels") as cur:
                 sources_count = (await cur.fetchone())[0]
-            async with db.execute("SELECT COUNT(*) FROM target_channels") as cur:
+            async with self.conn.execute("SELECT COUNT(*) FROM target_channels") as cur:
                 targets_count = (await cur.fetchone())[0]
-            async with db.execute("SELECT COUNT(*) FROM processed_posts WHERE status = 'success'") as cur:
+            async with self.conn.execute(
+                "SELECT COUNT(*) FROM processed_posts WHERE status = 'success'"
+            ) as cur:
                 success_count = (await cur.fetchone())[0]
-            async with db.execute("SELECT COUNT(*) FROM processed_posts WHERE status = 'error'") as cur:
+            async with self.conn.execute(
+                "SELECT COUNT(*) FROM processed_posts WHERE status = 'error'"
+            ) as cur:
                 error_count = (await cur.fetchone())[0]
-            async with db.execute("SELECT created_at FROM processed_posts WHERE status = 'success' ORDER BY id DESC LIMIT 1") as cur:
+            async with self.conn.execute(
+                "SELECT created_at FROM processed_posts WHERE status = 'success' ORDER BY id DESC LIMIT 1"
+            ) as cur:
                 row = await cur.fetchone()
                 last_post_time = row[0] if row else "Hali yo'q"
 
-        monitoring = await self.get_setting("monitoring_active", "1")
+        monitoring = (await self.get_setting("monitoring_active", "1")) == "1"
         return {
             "sources": sources_count,
             "targets": targets_count,
             "success": success_count,
             "errors": error_count,
             "last_post": last_post_time,
-            "monitoring": monitoring == "1",
+            "monitoring": monitoring,
         }
 
 
+# ==============================================================================
+# 3. LINK ALMASHTIRISH TIZIMI
+# ==============================================================================
 URL_REGEX = re.compile(
     r"(https?://[^\s<>\"']+|(?:t\.me|telegram\.me)/[a-zA-Z0-9_+/-]+|@[a-zA-Z0-9_]{4,})",
     re.IGNORECASE,
@@ -392,7 +485,11 @@ def _replace_with_entity_shift(
         elif e.offset + e.length <= offset_utf16:
             new_entities.append(e)
         else:
-            if isinstance(e, MessageEntityUrl) and e.offset == offset_utf16 and e.length == old_len_utf16:
+            if (
+                isinstance(e, MessageEntityUrl)
+                and e.offset == offset_utf16
+                and e.length == old_len_utf16
+            ):
                 if replacement:
                     e.length = new_len_utf16
                     new_entities.append(e)
@@ -413,6 +510,8 @@ def process_links(
     add_if_none: bool = False,
 ) -> Tuple[str, List[TypeMessageEntity]]:
     if not text:
+        if add_if_none and default_new_link:
+            return default_new_link, []
         return "", []
 
     current_text = text
@@ -434,8 +533,11 @@ def process_links(
     for rule in rules:
         old_u = rule["old_url"]
         new_u = rule["new_url"]
+        if not old_u or old_u.lower() == new_u.lower():
+            continue
         pattern = re.compile(re.escape(old_u), re.IGNORECASE)
-        while True:
+        guards = 0
+        while guards < 50:
             m = pattern.search(current_text)
             if not m:
                 break
@@ -443,15 +545,15 @@ def process_links(
             current_text, current_entities = _replace_with_entity_shift(
                 current_text, current_entities, m.start(), m.end(), new_u
             )
+            guards += 1
 
     if replace_all and default_new_link:
         matches = list(URL_REGEX.finditer(current_text))
         for m in reversed(matches):
             val = m.group(0)
-            if val.lower() == default_new_link.lower():
-                found_any_link = True
-                continue
             found_any_link = True
+            if val.lower() == default_new_link.lower():
+                continue
             current_text, current_entities = _replace_with_entity_shift(
                 current_text, current_entities, m.start(), m.end(), default_new_link
             )
@@ -465,24 +567,39 @@ def process_links(
     return current_text, current_entities
 
 
-INVITE_PATTERN = re.compile(r"(?:https?://)?t\.me/(?:\+|joinchat/)([a-zA-Z0-9_-]+)", re.IGNORECASE)
+# ==============================================================================
+# 4. TELETHON USERBOT BOSHQARUVCHI
+# ==============================================================================
+INVITE_PATTERN = re.compile(
+    r"(?:https?://)?t\.me/(?:\+|joinchat/)([a-zA-Z0-9_-]+)", re.IGNORECASE
+)
 USERNAME_PATTERN = re.compile(r"(?:https?://)?t\.me/([a-zA-Z0-9_]{4,})", re.IGNORECASE)
 
 
 class UserbotManager:
-    def __init__(self, string_session: str, session_name: str, api_id: int, api_hash: str):
-        session = StringSession(string_session) if string_session else session_name
+    def __init__(self, session_name: str, api_id: int, api_hash: str, session_string: str = ""):
+        session = StringSession(session_string) if session_string else session_name
         self.client = TelegramClient(session, api_id, api_hash)
 
     async def start(self) -> None:
         await self.client.connect()
         if not await self.client.is_user_authorized():
-            raise RuntimeError("Telethon avtorizatsiya qilinmagan! STRING_SESSION ni tekshiring.")
+            raise RuntimeError(
+                "Telethon akkaunti avtorizatsiya qilinmagan! "
+                "Kompyuterda: python avto.py --login qiling va SESSION_STRING ni kiriting."
+            )
         me = await self.client.get_me()
+        # Qayta ishga tushganda kanallar keshi bo'sh bo'ladi, shuni to'ldiradi
+        await self.client.get_dialogs()
         logger.info("Telethon userbot ishga tushdi: %s (@%s)", me.first_name, me.username)
 
-    async def resolve_and_join_channel(self, link_or_username: str) -> Tuple[int, str, Optional[str], bool]:
+    async def resolve_and_join_channel(
+        self, link_or_username: str
+    ) -> Tuple[int, str, Optional[str], bool]:
         raw = link_or_username.strip()
+        if not raw:
+            raise ValueError("Kanal havolasi yoki username bo'sh bo'lishi mumkin emas.")
+
         invite_match = INVITE_PATTERN.search(raw)
         if invite_match:
             invite_hash = invite_match.group(1)
@@ -497,7 +614,7 @@ class UserbotManager:
                 checked = await self.client(CheckChatInviteRequest(invite_hash))
                 entity = checked.chat
             except (InviteHashExpiredError, InviteHashInvalidError) as e:
-                raise ValueError(f"Taklif havolasi yaroqsiz: {e}")
+                raise ValueError(f"Taklif havolasi yaroqsiz yoki muddati tugagan: {e}") from e
 
             chat_id = self._normalize_chat_id(entity)
             title = getattr(entity, "title", "Noma'lum kanal")
@@ -506,7 +623,9 @@ class UserbotManager:
 
         user_match = USERNAME_PATTERN.search(raw)
         target: Any = user_match.group(1) if user_match else raw.lstrip("@")
-        if isinstance(target, str) and (target.isdigit() or (target.startswith("-") and target[1:].isdigit())):
+        if isinstance(target, str) and (
+            target.isdigit() or (target.startswith("-") and target[1:].isdigit())
+        ):
             target = int(target)
 
         entity = await self.client.get_entity(target)
@@ -525,13 +644,18 @@ class UserbotManager:
         return raw_id
 
 
+# ==============================================================================
+# 5. POST KO'CHIRISH VA ALBOM QAYTA ISHLASH
+# ==============================================================================
 class PostHandler:
-    def __init__(self, userbot: UserbotManager, db: Database):
+    def __init__(self, userbot: UserbotManager, db: Database, cfg: Config):
         self.userbot = userbot
         self.db = db
+        self.cfg = cfg
         self.client = userbot.client
         self._album_buffers: Dict[int, List[TelethonMessage]] = {}
         self._album_tasks: Dict[int, asyncio.Task] = {}
+        self._inflight_messages: Set[Tuple[int, int]] = set()
 
     def register_handlers(self) -> None:
         self.client.add_event_handler(self._on_new_message, events.NewMessage())
@@ -540,18 +664,27 @@ class PostHandler:
         try:
             if await self.db.get_setting("monitoring_active", "1") != "1":
                 return
+
             msg: TelethonMessage = event.message
             chat_id = event.chat_id
-            if not chat_id:
+            if not chat_id or not msg:
                 return
+
+            key = (chat_id, msg.id)
+            if key in self._inflight_messages:
+                return
+
             source = await self.db.get_source_by_chat_id(chat_id)
             if not source or not source.get("is_active"):
                 return
+
             target_chat_id = source.get("target_chat_id")
             if not target_chat_id:
                 return
+
             if await self.db.is_post_processed(chat_id, msg.id):
                 return
+
             if msg.grouped_id:
                 gid = msg.grouped_id
                 self._album_buffers.setdefault(gid, []).append(msg)
@@ -561,19 +694,34 @@ class PostHandler:
                     self._flush_album_after_delay(gid, chat_id, target_chat_id)
                 )
                 return
-            await self._send_single_message(msg, chat_id, target_chat_id)
+
+            self._inflight_messages.add(key)
+            try:
+                await self._send_single_message(msg, chat_id, target_chat_id)
+            finally:
+                self._inflight_messages.discard(key)
         except Exception as e:
             logger.exception("Yangi xabarni qayta ishlashda xatolik: %s", e)
 
-    async def _flush_album_after_delay(self, grouped_id: int, source_chat_id: int, target_chat_id: int) -> None:
+    async def _flush_album_after_delay(
+        self, grouped_id: int, source_chat_id: int, target_chat_id: int
+    ) -> None:
         try:
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(self.cfg.album_delay)
             messages = self._album_buffers.pop(grouped_id, [])
             self._album_tasks.pop(grouped_id, None)
             if not messages:
                 return
-            messages.sort(key=lambda m: m.id)
-            await self._send_album(messages, source_chat_id, target_chat_id, grouped_id)
+
+            unique_msgs = {m.id: m for m in messages}
+            ordered = sorted(unique_msgs.values(), key=lambda m: m.id)
+            keys = [(source_chat_id, m.id) for m in ordered]
+            self._inflight_messages.update(keys)
+            try:
+                await self._send_album(ordered, source_chat_id, target_chat_id, grouped_id)
+            finally:
+                for k in keys:
+                    self._inflight_messages.discard(k)
         except asyncio.CancelledError:
             pass
         except Exception as e:
@@ -600,64 +748,127 @@ class PostHandler:
             return "document"
         return "text"
 
-    async def _send_single_message(self, msg: TelethonMessage, source_chat_id: int, target_chat_id: int) -> None:
+    async def _send_single_message(
+        self, msg: TelethonMessage, source_chat_id: int, target_chat_id: int
+    ) -> None:
         rules, replace_all, default_link, add_if_none = await self._get_link_config()
         raw_text = msg.message or ""
-        new_text, new_entities = process_links(raw_text, msg.entities, rules, replace_all, default_link, add_if_none)
+        new_text, new_entities = process_links(
+            raw_text, msg.entities, rules, replace_all, default_link, add_if_none
+        )
         post_type = self._detect_post_type(msg)
 
-        for attempt in range(3):
+        for attempt in range(1, self.cfg.max_retries + 1):
             try:
                 if post_type == "text":
+                    if not new_text:
+                        return
                     await self.client.send_message(
-                        target_chat_id, new_text, formatting_entities=new_entities or None, link_preview=bool(new_text)
+                        target_chat_id,
+                        new_text,
+                        formatting_entities=new_entities or None,
+                        link_preview=bool(new_text),
                     )
                 else:
                     await self.client.send_file(
-                        target_chat_id, file=msg.media, caption=new_text or None, formatting_entities=new_entities or None
+                        target_chat_id,
+                        file=msg.media,
+                        caption=new_text or None,
+                        formatting_entities=new_entities or None,
                     )
-                await self.db.log_post(source_chat_id, msg.id, target_chat_id, None, post_type, new_text, "success")
+                await self.db.log_post(
+                    source_chat_id, msg.id, target_chat_id, None, post_type, new_text, "success"
+                )
                 return
             except FloodWaitError as e:
+                logger.warning("FloodWait %s soniya kutilmoqda...", e.seconds)
                 await asyncio.sleep(e.seconds + 1)
             except Exception as e:
-                if attempt == 2:
-                    await self.db.log_post(source_chat_id, msg.id, target_chat_id, None, post_type, new_text, "error", str(e))
+                logger.error(
+                    "Post yuborishda xatolik (urinish %d/%d): %s",
+                    attempt,
+                    self.cfg.max_retries,
+                    e,
+                )
+                if attempt == self.cfg.max_retries:
+                    await self.db.log_post(
+                        source_chat_id,
+                        msg.id,
+                        target_chat_id,
+                        None,
+                        post_type,
+                        new_text,
+                        "error",
+                        str(e),
+                    )
 
-    async def _send_album(self, messages: List[TelethonMessage], source_chat_id: int, target_chat_id: int, grouped_id: int) -> None:
+    async def _send_album(
+        self,
+        messages: List[TelethonMessage],
+        source_chat_id: int,
+        target_chat_id: int,
+        grouped_id: int,
+    ) -> None:
         rules, replace_all, default_link, add_if_none = await self._get_link_config()
-        files, captions, entities_list = [], [], []
-        caption_assigned = False
+        files = [m.media for m in messages if m.media]
+        if not files:
+            return
+
+        caption_text = ""
+        caption_entities: List[TypeMessageEntity] = []
         for m in messages:
-            files.append(m.media)
-            if m.message and not caption_assigned:
-                new_text, new_entities = process_links(m.message, m.entities, rules, replace_all, default_link, add_if_none)
-                captions.append(new_text)
-                entities_list.append(new_entities)
-                caption_assigned = True
-            else:
-                captions.append("")
-                entities_list.append([])
+            if m.message:
+                caption_text, caption_entities = process_links(
+                    m.message, m.entities, rules, replace_all, default_link, add_if_none
+                )
+                break
 
-        first_caption = captions[0] if captions else ""
-        first_entities = entities_list[0] if entities_list else []
-
-        for attempt in range(3):
+        for attempt in range(1, self.cfg.max_retries + 1):
             try:
                 await self.client.send_file(
-                    target_chat_id, file=files, caption=first_caption or None, formatting_entities=first_entities or None
+                    target_chat_id,
+                    file=files,
+                    caption=caption_text or None,
+                    formatting_entities=caption_entities or None,
                 )
                 for m in messages:
-                    await self.db.log_post(source_chat_id, m.id, target_chat_id, grouped_id, "album", first_caption, "success")
+                    await self.db.log_post(
+                        source_chat_id,
+                        m.id,
+                        target_chat_id,
+                        grouped_id,
+                        "album",
+                        caption_text,
+                        "success",
+                    )
                 return
             except FloodWaitError as e:
+                logger.warning("Albom FloodWait %s soniya...", e.seconds)
                 await asyncio.sleep(e.seconds + 1)
             except Exception as e:
-                if attempt == 2:
+                logger.error(
+                    "Albom yuborishda xatolik (urinish %d/%d): %s",
+                    attempt,
+                    self.cfg.max_retries,
+                    e,
+                )
+                if attempt == self.cfg.max_retries:
                     for m in messages:
-                        await self.db.log_post(source_chat_id, m.id, target_chat_id, grouped_id, "album", first_caption, "error", str(e))
+                        await self.db.log_post(
+                            source_chat_id,
+                            m.id,
+                            target_chat_id,
+                            grouped_id,
+                            "album",
+                            caption_text,
+                            "error",
+                            str(e),
+                        )
 
 
+# ==============================================================================
+# 6. AIOGRAM 3 ADMIN PANEL
+# ==============================================================================
 class AdminStates(StatesGroup):
     waiting_source_link = State()
     waiting_target_link = State()
@@ -691,7 +902,24 @@ def main_menu_kb(monitoring: bool) -> InlineKeyboardMarkup:
 
 
 def back_home_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 BOSH SAHIFA", callback_data="home")]])
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🏠 BOSH SAHIFA", callback_data="home")]]
+    )
+
+
+async def safe_edit(
+    call: CallbackQuery,
+    text: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+    parse_mode: str = "HTML",
+) -> None:
+    if not call.message:
+        return
+    try:
+        await call.message.edit_text(text, reply_markup=reply_markup, parse_mode=parse_mode)
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) -> Router:
@@ -708,7 +936,7 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         monitoring = (await db.get_setting("monitoring_active", "1")) == "1"
         status_txt = "🟢 FAOL" if monitoring else "🔴 TO'XTATILGAN"
         await message.answer(
-            f"<b>AUTO POST MANAGER</b>\n\nMonitoring holati: {status_txt}",
+            f"<b>AUTO POST MANAGER</b>\n\nMonitoring holati: {status_txt}\nBoshqaruv panelidan kerakli bo'limni tanlang:",
             reply_markup=main_menu_kb(monitoring),
             parse_mode="HTML",
         )
@@ -720,10 +948,10 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         await state.clear()
         monitoring = (await db.get_setting("monitoring_active", "1")) == "1"
         status_txt = "🟢 FAOL" if monitoring else "🔴 TO'XTATILGAN"
-        await call.message.edit_text(
+        await safe_edit(
+            call,
             f"<b>AUTO POST MANAGER</b>\n\nMonitoring holati: {status_txt}",
             reply_markup=main_menu_kb(monitoring),
-            parse_mode="HTML",
         )
         await call.answer()
 
@@ -732,7 +960,11 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         if not is_admin(call.from_user.id):
             return
         await db.set_setting("monitoring_active", "1")
-        await call.message.edit_text("<b>AUTO POST MANAGER</b>\n\nMonitoring holati: 🟢 FAOL", reply_markup=main_menu_kb(True), parse_mode="HTML")
+        await safe_edit(
+            call,
+            "<b>AUTO POST MANAGER</b>\n\nMonitoring holati: 🟢 FAOL",
+            reply_markup=main_menu_kb(True),
+        )
         await call.answer("Monitoring yoqildi")
 
     @router.callback_query(F.data == "mon_stop")
@@ -740,7 +972,11 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         if not is_admin(call.from_user.id):
             return
         await db.set_setting("monitoring_active", "0")
-        await call.message.edit_text("<b>AUTO POST MANAGER</b>\n\nMonitoring holati: 🔴 TO'XTATILGAN", reply_markup=main_menu_kb(False), parse_mode="HTML")
+        await safe_edit(
+            call,
+            "<b>AUTO POST MANAGER</b>\n\nMonitoring holati: 🔴 TO'XTATILGAN",
+            reply_markup=main_menu_kb(False),
+        )
         await call.answer("Monitoring to'xtatildi")
 
     @router.callback_query(F.data == "stats")
@@ -750,13 +986,14 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         st = await db.get_stats()
         text = (
             "<b>📊 STATISTIKA</b>\n\n"
-            f"• Manba kanallar: <b>{st['sources']}</b>\n"
-            f"• Qabul qiluvchi kanallar: <b>{st['targets']}</b>\n"
+            f"• Jami manba kanallar: <b>{st['sources']}</b>\n"
+            f"• Jami qabul qiluvchi kanallar: <b>{st['targets']}</b>\n"
             f"• Ko'chirilgan postlar: <b>{st['success']}</b>\n"
             f"• Xatoliklar: <b>{st['errors']}</b>\n"
-            f"• Oxirgi post: <code>{st['last_post']}</code>"
+            f"• Oxirgi post vaqti: <code>{st['last_post']}</code>\n"
+            f"• Monitoring: <b>{'FAOL' if st['monitoring'] else 'TOXTATILGAN'}</b>"
         )
-        await call.message.edit_text(text, reply_markup=back_home_kb(), parse_mode="HTML")
+        await safe_edit(call, text, reply_markup=back_home_kb())
         await call.answer()
 
     @router.callback_query(F.data == "recent")
@@ -773,7 +1010,7 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
                 prev = (p["caption_preview"] or p["post_type"]).replace("<", "&lt;")
                 lines.append(f"{icon} [{p['post_type']}] {prev} ({p['created_at']})")
             txt = "\n".join(lines)
-        await call.message.edit_text(txt, reply_markup=back_home_kb(), parse_mode="HTML")
+        await safe_edit(call, txt, reply_markup=back_home_kb())
         await call.answer()
 
     @router.callback_query(F.data == "sources")
@@ -785,10 +1022,17 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         kb.button(text="➕ Manba kanal qo'shish", callback_data="add_source")
         for s in sources:
             vis = "🔒" if s["is_private"] else "🌐"
-            kb.button(text=f"{vis} {s['title'][:25]}", callback_data=f"src_detail:{s['chat_id']}")
+            kb.button(
+                text=f"{vis} {s['title'][:25]}",
+                callback_data=f"src_detail:{s['chat_id']}",
+            )
         kb.button(text="🏠 BOSH SAHIFA", callback_data="home")
         kb.adjust(1)
-        await call.message.edit_text(f"<b>📥 MANBA KANALLAR ({len(sources)})</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
+        await safe_edit(
+            call,
+            f"<b>📥 MANBA KANALLAR ({len(sources)})</b>\nKanalni tanlab biriktirish yoki o'chirish mumkin:",
+            reply_markup=kb.as_markup(),
+        )
         await call.answer()
 
     @router.callback_query(F.data == "add_source")
@@ -796,20 +1040,33 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         if not is_admin(call.from_user.id):
             return
         await state.set_state(AdminStates.waiting_source_link)
-        await call.message.edit_text("Manba kanal havolasini yuboring:", reply_markup=back_home_kb())
+        await safe_edit(
+            call,
+            "Manba kanal havolasini yuboring:\n• <code>https://t.me/channelname</code>\n• <code>https://t.me/+PRIVATE_CODE</code>",
+            reply_markup=back_home_kb(),
+        )
         await call.answer()
 
     @router.message(AdminStates.waiting_source_link)
     async def msg_add_source(message: Message, state: FSMContext) -> None:
         if not message.from_user or not is_admin(message.from_user.id):
             return
+        raw_link = (message.text or "").strip()
         try:
-            chat_id, title, username, is_private = await userbot.resolve_and_join_channel(message.text or "")
+            chat_id, title, username, is_private = await userbot.resolve_and_join_channel(
+                raw_link
+            )
             targets = await db.get_target_channels()
             default_target = targets[0]["chat_id"] if targets else None
-            await db.add_source_channel(chat_id, title, username, message.text.strip(), is_private, default_target)
+            await db.add_source_channel(
+                chat_id, title, username, raw_link, is_private, default_target
+            )
             await state.clear()
-            await message.answer(f"✅ Qo'shildi: <b>{title}</b> (<code>{chat_id}</code>)", reply_markup=back_home_kb(), parse_mode="HTML")
+            await message.answer(
+                f"✅ Manba kanal qo'shildi!\n• Nomi: <b>{title}</b>\n• ID: <code>{chat_id}</code>\n• Turi: {'Yopiq' if is_private else 'Ochiq'}",
+                reply_markup=back_home_kb(),
+                parse_mode="HTML",
+            )
         except Exception as e:
             await message.answer(f"❌ Xatolik: {e}", reply_markup=back_home_kb())
 
@@ -826,11 +1083,18 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         kb = InlineKeyboardBuilder()
         for t in targets:
             mark = "✅ " if t["chat_id"] == src.get("target_chat_id") else ""
-            kb.button(text=f"{mark}➡️ {t['title'][:22]}", callback_data=f"bind:{src_id}:{t['chat_id']}")
+            kb.button(
+                text=f"{mark}➡️ {t['title'][:22]}",
+                callback_data=f"bind:{src_id}:{t['chat_id']}",
+            )
         kb.button(text="❌ Kanalni o'chirish", callback_data=f"del_src:{src_id}")
         kb.button(text="⬅️ Orqaga", callback_data="sources")
         kb.adjust(1)
-        await call.message.edit_text(f"<b>{src['title']}</b>\nID: <code>{src_id}</code>", reply_markup=kb.as_markup(), parse_mode="HTML")
+        await safe_edit(
+            call,
+            f"<b>{src['title']}</b>\nID: <code>{src_id}</code>\nTuri: {'Yopiq' if src['is_private'] else 'Ochiq'}\n\nQabul qiluvchi kanalga biriktiring:",
+            reply_markup=kb.as_markup(),
+        )
         await call.answer()
 
     @router.callback_query(F.data.startswith("bind:"))
@@ -862,7 +1126,11 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
             kb.button(text=f"❌ {t['title'][:25]}", callback_data=f"del_tgt:{t['chat_id']}")
         kb.button(text="🏠 BOSH SAHIFA", callback_data="home")
         kb.adjust(1)
-        await call.message.edit_text(f"<b>📤 QABUL QILUVCHI KANALLAR ({len(targets)})</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
+        await safe_edit(
+            call,
+            f"<b>📤 QABUL QILUVCHI KANALLAR ({len(targets)})</b>",
+            reply_markup=kb.as_markup(),
+        )
         await call.answer()
 
     @router.callback_query(F.data == "add_target")
@@ -870,18 +1138,30 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         if not is_admin(call.from_user.id):
             return
         await state.set_state(AdminStates.waiting_target_link)
-        await call.message.edit_text("Qabul qiluvchi kanal havolasini yuboring:", reply_markup=back_home_kb())
+        await safe_edit(
+            call,
+            "Qabul qiluvchi kanal havolasini yuboring (userbot unda admin bo'lishi shart):",
+            reply_markup=back_home_kb(),
+            parse_mode="",
+        )
         await call.answer()
 
     @router.message(AdminStates.waiting_target_link)
     async def msg_add_target(message: Message, state: FSMContext) -> None:
         if not message.from_user or not is_admin(message.from_user.id):
             return
+        raw_link = (message.text or "").strip()
         try:
-            chat_id, title, username, is_private = await userbot.resolve_and_join_channel(message.text or "")
-            await db.add_target_channel(chat_id, title, username, message.text.strip(), is_private)
+            chat_id, title, username, is_private = await userbot.resolve_and_join_channel(
+                raw_link
+            )
+            await db.add_target_channel(chat_id, title, username, raw_link, is_private)
             await state.clear()
-            await message.answer(f"✅ Qo'shildi: <b>{title}</b> (<code>{chat_id}</code>)", reply_markup=back_home_kb(), parse_mode="HTML")
+            await message.answer(
+                f"✅ Qabul qiluvchi kanal qo'shildi: <b>{title}</b> (<code>{chat_id}</code>)",
+                reply_markup=back_home_kb(),
+                parse_mode="HTML",
+            )
         except Exception as e:
             await message.answer(f"❌ Xatolik: {e}", reply_markup=back_home_kb())
 
@@ -902,10 +1182,17 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         kb = InlineKeyboardBuilder()
         kb.button(text="➕ Yangi link qoidasi", callback_data="add_rule")
         for r in rules:
-            kb.button(text=f"❌ {r['old_url']} -> {r['new_url']}", callback_data=f"del_rule:{r['id']}")
+            kb.button(
+                text=f"❌ {r['old_url']} -> {r['new_url']}",
+                callback_data=f"del_rule:{r['id']}",
+            )
         kb.button(text="🏠 BOSH SAHIFA", callback_data="home")
         kb.adjust(1)
-        await call.message.edit_text(f"<b>🔗 LINK QOIDALARI ({len(rules)})</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
+        await safe_edit(
+            call,
+            f"<b>🔗 LINK QOIDALARI ({len(rules)})</b>",
+            reply_markup=kb.as_markup(),
+        )
         await call.answer()
 
     @router.callback_query(F.data == "add_rule")
@@ -913,7 +1200,11 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         if not is_admin(call.from_user.id):
             return
         await state.set_state(AdminStates.waiting_link_rule)
-        await call.message.edit_text("Eski | yangi link yuboring:", reply_markup=back_home_kb())
+        await safe_edit(
+            call,
+            "Eski va yangi linkni bo'shliq yoki <code>|</code> bilan yuboring:\n<code>https://old-site.com | https://my-site.com</code>",
+            reply_markup=back_home_kb(),
+        )
         await call.answer()
 
     @router.message(AdminStates.waiting_link_rule)
@@ -926,12 +1217,18 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         else:
             parts = raw.split()
             if len(parts) != 2:
-                await message.answer("❌ Format: https://old.com | https://new.com")
+                await message.answer(
+                    "❌ Format noto'g'ri. Masalan: https://old.com | https://new.com"
+                )
                 return
             old_u, new_u = parts
         await db.add_link_rule(old_u, new_u)
         await state.clear()
-        await message.answer(f"✅ Saqlandi: <code>{old_u}</code> ➡️ <code>{new_u}</code>", reply_markup=back_home_kb(), parse_mode="HTML")
+        await message.answer(
+            f"✅ Qoida saqlandi: <code>{old_u}</code> ➡️ <code>{new_u}</code>",
+            reply_markup=back_home_kb(),
+            parse_mode="HTML",
+        )
 
     @router.callback_query(F.data.startswith("del_rule:"))
     async def cb_del_rule(call: CallbackQuery) -> None:
@@ -949,15 +1246,34 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         replace_all = (await db.get_setting("replace_all_links", "0")) == "1"
         add_if_none = (await db.get_setting("add_link_if_none", "0")) == "1"
         default_link = await db.get_setting("default_new_link", "")
+
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
-                [InlineKeyboardButton(text=f"Barcha linklarni almashtirish: {'ON' if replace_all else 'OFF'}", callback_data="toggle_replace_all")],
-                [InlineKeyboardButton(text=f"Link bo'lmasa qo'shish: {'ON' if add_if_none else 'OFF'}", callback_data="toggle_add_if_none")],
-                [InlineKeyboardButton(text="✏️ Standart yangi link", callback_data="set_default_link")],
+                [
+                    InlineKeyboardButton(
+                        text=f"Barcha linklarni almashtirish: {'ON' if replace_all else 'OFF'}",
+                        callback_data="toggle_replace_all",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text=f"Link bo'lmasa qo'shish: {'ON' if add_if_none else 'OFF'}",
+                        callback_data="toggle_add_if_none",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text="✏️ Standart yangi link", callback_data="set_default_link"
+                    )
+                ],
                 [InlineKeyboardButton(text="🏠 BOSH SAHIFA", callback_data="home")],
             ]
         )
-        await call.message.edit_text(f"<b>⚙️ BOT SOZLAMALARI</b>\n\nStandart link: <code>{default_link or 'Belgilanmagan'}</code>", reply_markup=kb, parse_mode="HTML")
+        await safe_edit(
+            call,
+            f"<b>⚙️ BOT SOZLAMALARI</b>\n\nStandart link: <code>{default_link or 'Belgilanmagan'}</code>",
+            reply_markup=kb,
+        )
         await call.answer()
 
     @router.callback_query(F.data == "toggle_replace_all")
@@ -981,7 +1297,12 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
         if not is_admin(call.from_user.id):
             return
         await state.set_state(AdminStates.waiting_default_link)
-        await call.message.edit_text("Standart linkni yuboring:", reply_markup=back_home_kb())
+        await safe_edit(
+            call,
+            "Standart yangi linkni yuboring (masalan: https://my-site.com):",
+            reply_markup=back_home_kb(),
+            parse_mode="",
+        )
         await call.answer()
 
     @router.message(AdminStates.waiting_default_link)
@@ -990,60 +1311,98 @@ def create_admin_router(db: Database, userbot: UserbotManager, admin_id: int) ->
             return
         await db.set_setting("default_new_link", (message.text or "").strip())
         await state.clear()
-        await message.answer("✅ Saqlandi.", reply_markup=back_home_kb())
+        await message.answer("✅ Standart link saqlandi.", reply_markup=back_home_kb())
 
     return router
 
 
-async def start_health_server(port: int) -> web.AppRunner:
-    async def health(_request: web.Request) -> web.Response:
+# ==============================================================================
+# 7. ASOSIY ISHGA TUSHIRISH (Aiogram 3 + Telethon)
+# ==============================================================================
+async def login_userbot(cfg: Config) -> None:
+    client = TelegramClient(StringSession(), cfg.api_id, cfg.api_hash)
+    await client.start()
+    me = await client.get_me()
+    print(f"Avtorizatsiya muvaffaqiyatli: {me.first_name} (@{me.username})")
+    print("\nSESSION_STRING (hech kimga bermang!):\n")
+    print(client.session.save())
+    await client.disconnect()
+
+
+async def start_health_server() -> Optional[web.AppRunner]:
+    """Render Web Service port ochilishini talab qiladi."""
+    port = os.getenv("PORT")
+    if not port:
+        return None
+
+    async def health(_: web.Request) -> web.Response:
         return web.Response(text="OK")
 
     app = web.Application()
     app.router.add_get("/", health)
-    app.router.add_get("/health", health)
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", port)
-    await site.start()
-    logger.info("Health server 0.0.0.0:%s da ishga tushdi", port)
+    await web.TCPSite(runner, "0.0.0.0", int(port)).start()
     return runner
 
 
 async def main() -> None:
     cfg = load_config()
     if "--login" in sys.argv:
-        client = TelegramClient(StringSession(cfg.string_session) if cfg.string_session else cfg.session_name, cfg.api_id, cfg.api_hash)
-        await client.start()
-        me = await client.get_me()
-        print(f"OK: {me.first_name} (@{me.username})")
-        await client.disconnect()
+        await login_userbot(cfg)
         return
 
-    runner = await start_health_server(cfg.port)
+    health_runner = await start_health_server()
     db = Database(cfg.db_path)
-    await db.init()
+    await db.connect()
 
-    userbot = UserbotManager(cfg.string_session, cfg.session_name, cfg.api_id, cfg.api_hash)
+    userbot = UserbotManager(
+        cfg.session_name, cfg.api_id, cfg.api_hash, cfg.session_string
+    )
     await userbot.start()
 
-    handler = PostHandler(userbot, db)
+    handler = PostHandler(userbot, db, cfg)
     handler.register_handlers()
 
     bot = Bot(token=cfg.bot_token)
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(create_admin_router(db, userbot, cfg.admin_id))
 
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            pass
+
+    logger.info("AUTO POST MANAGER (PRO) ishga tushdi.")
+    polling_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+    telethon_task = asyncio.create_task(userbot.client.run_until_disconnected())
+    signal_task = asyncio.create_task(stop_event.wait())
+
     try:
-        await asyncio.gather(
-            dp.start_polling(bot),
-            userbot.client.run_until_disconnected(),
+        done, pending = await asyncio.wait(
+            {polling_task, telethon_task, signal_task},
+            return_when=asyncio.FIRST_COMPLETED,
         )
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     finally:
+        with contextlib.suppress(RuntimeError):
+            await dp.stop_polling()
+        if health_runner:
+            await health_runner.cleanup()
         await bot.session.close()
-        await userbot.client.disconnect()
-        await runner.cleanup()
+        if userbot.client.is_connected():
+            await userbot.client.disconnect()
+        await db.close()
+        logger.info("AUTO POST MANAGER xavfsiz to'xtatildi.")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
