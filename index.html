@@ -1,0 +1,2663 @@
+<!DOCTYPE html>
+<html lang="uz" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <title>Auto Post Manager PRO — Qishki Panel</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+:root {
+  --bg-deep: #050811;
+  --bg-mid: #0a1222;
+  --glass-bg: rgba(17, 25, 42, 0.58);
+  --glass-bg-strong: rgba(15, 22, 38, 0.82);
+  --glass-border: rgba(186, 230, 253, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.10);
+  --text-primary: #f1f5f9;
+  --text-secondary: rgba(203, 213, 225, 0.72);
+  --text-muted: rgba(148, 163, 184, 0.65);
+
+  --ice: #38bdf8;
+  --frost: #67e8f9;
+  --aurora: #818cf8;
+  --emerald: #34d399;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+
+  --radius-xl: 24px;
+  --radius-lg: 18px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+  --shadow-glass: 0 18px 45px rgba(0, 0, 0, 0.45), inset 0 1px 0 var(--glass-highlight);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  min-height: 100%;
+  background: radial-gradient(circle at 20% 0%, #0d1d35 0%, var(--bg-deep) 58%, #03050a 100%);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.hidden { display: none !important; }
+.w-full { width: 100%; }
+.flex-1 { flex: 1; }
+.mt-4 { margin-top: 4px; }
+.mt-6 { margin-top: 6px; }
+.mt-8 { margin-top: 8px; }
+.mt-12 { margin-top: 12px; }
+.mt-16 { margin-top: 16px; }
+.muted-sm { color: var(--text-secondary); font-size: 12.5px; line-height: 1.45; }
+
+/* ---------- Qishki Aurora & Snow ---------- */
+.aurora-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.aurora-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(85px);
+  opacity: 0.32;
+  animation: drift 18s ease-in-out infinite alternate;
+}
+
+.orb-1 {
+  width: 340px;
+  height: 340px;
+  background: radial-gradient(circle, #0ea5e9, transparent 70%);
+  top: -100px;
+  left: -80px;
+}
+
+.orb-2 {
+  width: 320px;
+  height: 320px;
+  background: radial-gradient(circle, #6366f1, transparent 70%);
+  top: 28%;
+  right: -120px;
+  animation-delay: -6s;
+}
+
+.orb-3 {
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, #22d3ee, transparent 70%);
+  bottom: 40px;
+  left: 15%;
+  opacity: 0.2;
+  animation-delay: -11s;
+}
+
+@keyframes drift {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(28px, 34px) scale(1.12); }
+}
+
+#snowCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+#snowCanvas.disabled { opacity: 0; }
+
+/* ---------- Glass Surfaces ---------- */
+.glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-mini {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.shimmer-border {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-border::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(125deg, rgba(103, 232, 249, 0.45), rgba(129, 140, 248, 0.12), rgba(255, 255, 255, 0.24));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* ---------- App Shell ---------- */
+.app-shell {
+  position: relative;
+  z-index: 2;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: max(12px, env(safe-area-inset-top)) 14px calc(98px + env(safe-area-inset-bottom));
+  min-height: 100vh;
+}
+
+.top-bar {
+  position: sticky;
+  top: max(10px, env(safe-area-inset-top));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: var(--radius-xl);
+  margin-bottom: 14px;
+}
+
+.brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.brand-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: var(--frost);
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.26), rgba(99, 102, 241, 0.22));
+  border: 1px solid rgba(103, 232, 249, 0.35);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.22);
+}
+
+.brand-icon svg {
+  width: 21px;
+  height: 21px;
+  animation: slowSpin 16s linear infinite;
+}
+
+@keyframes slowSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.brand-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge-pro {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  letter-spacing: 0.05em;
+  color: #031525;
+  background: linear-gradient(135deg, #67e8f9, #818cf8);
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 10px var(--amber);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+.conn-ok .pulse-dot { background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
+.conn-ok { color: #6ee7b7; }
+.conn-err .pulse-dot { background: var(--rose); box-shadow: 0 0 10px var(--rose); }
+.conn-err { color: #fda4af; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.2s ease;
+}
+
+.icon-btn svg { width: 18px; height: 18px; }
+.icon-btn:active { transform: scale(0.9); }
+
+.icon-btn.spinning svg {
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- Tabs ---------- */
+.tab-view {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  animation: viewIn 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tab-view.active { display: flex; }
+
+@keyframes viewIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+.section-head h2 {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+/* ---------- Cards ---------- */
+.card, .hero-card {
+  border-radius: var(--radius-xl);
+  padding: 16px;
+}
+
+.hero-card {
+  background: linear-gradient(145deg, rgba(14, 42, 71, 0.68), rgba(20, 26, 52, 0.62));
+}
+
+.hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--frost);
+}
+
+.hero-title {
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-top: 3px;
+}
+
+.hero-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.meta-chip strong { color: var(--text-primary); }
+
+.chip-dot { width: 6px; height: 6px; border-radius: 50%; }
+.chip-dot.cyan { background: var(--ice); }
+.chip-dot.emerald { background: var(--emerald); }
+.chip-dot.indigo { background: var(--aurora); }
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.card-head h3 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.pill-soft {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+  color: var(--frost);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(103, 232, 249, 0.25);
+}
+
+/* ---------- KPI Grid ---------- */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+}
+
+.kpi-card {
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.kpi-card:active { transform: scale(0.97); }
+
+.kpi-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  margin-bottom: 10px;
+}
+
+.cyan-bg { background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.28); }
+.indigo-bg { background: rgba(129, 140, 248, 0.16); border: 1px solid rgba(129, 140, 248, 0.28); }
+.emerald-bg { background: rgba(52, 211, 153, 0.16); border: 1px solid rgba(52, 211, 153, 0.28); }
+.amber-bg { background: rgba(251, 191, 36, 0.16); border: 1px solid rgba(251, 191, 36, 0.28); }
+
+.kpi-val {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.kpi-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+/* ---------- SVG Activity Chart ---------- */
+.chart-wrap {
+  width: 100%;
+  height: 148px;
+}
+
+.chart-wrap svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ---------- Feed & Lists ---------- */
+.stack-sm { display: flex; flex-direction: column; gap: 8px; }
+.stack-md { display: flex; flex-direction: column; gap: 11px; }
+.stack-lg { display: flex; flex-direction: column; gap: 13px; }
+.feed-list, .logs-list { display: flex; flex-direction: column; gap: 8px; }
+
+.feed-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.feed-body { min-width: 0; flex: 1; }
+.feed-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feed-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+.badge-ok { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.3); }
+.badge-edit { background: rgba(251, 191, 36, 0.18); color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.32); }
+.badge-err { background: rgba(251, 113, 133, 0.18); color: #fda4af; border: 1px solid rgba(251, 113, 133, 0.32); }
+.badge-info { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.28); }
+
+/* ---------- Target & Source Channel Cards ---------- */
+.target-card {
+  border-radius: var(--radius-xl);
+  padding: 15px;
+  transition: border-color 0.2s ease;
+}
+
+.target-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.target-title {
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.target-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+.target-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--frost);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-wrap {
+  margin-top: 12px;
+}
+
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+
+.progress-track {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ice), var(--aurora));
+  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.target-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sources-drawer {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.source-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.source-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Settings Rows & Inputs ---------- */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.setting-row:last-of-type { border-bottom: none; }
+.setting-title { font-size: 13.5px; font-weight: 600; }
+.setting-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
+
+.input-group { display: flex; flex-direction: column; gap: 6px; }
+.input-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.inline-form { display: flex; gap: 8px; align-items: center; }
+
+.ios-input, .ios-textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(6, 11, 22, 0.65);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ios-input:focus, .ios-textarea:focus {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+
+.ios-textarea { resize: vertical; min-height: 82px; line-height: 1.45; }
+.otp-input { text-align: center; font-size: 22px; font-weight: 700; letter-spacing: 0.28em; }
+.code-font { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+/* ---------- Buttons ---------- */
+button { font-family: inherit; border: none; cursor: pointer; }
+
+.btn-primary {
+  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 11px 16px;
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 22px rgba(56, 189, 248, 0.28);
+  transition: transform 0.15s ease, filter 0.2s ease;
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  transition: transform 0.15s ease, background 0.2s ease;
+}
+
+.btn-danger {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.3);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px;
+}
+
+.btn-sm { padding: 9px 13px; font-size: 12.5px; border-radius: 12px; white-space: nowrap; }
+.btn-xs { padding: 6px 10px; font-size: 11.5px; border-radius: 10px; }
+.btn-row { display: flex; gap: 9px; }
+
+.btn-primary:active, .btn-secondary:active, .btn-danger:active { transform: scale(0.96); }
+button:disabled { opacity: 0.5; pointer-events: none; }
+
+/* ---------- iOS Toggle Switch ---------- */
+.ios-switch {
+  position: relative;
+  display: inline-block;
+  width: 50px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.ios-switch input { opacity: 0; width: 0; height: 0; }
+
+.ios-switch .slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition: 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+.ios-switch .slider::before {
+  content: "";
+  position: absolute;
+  height: 24px;
+  width: 24px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  transition: 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ios-switch input:checked + .slider {
+  background: linear-gradient(135deg, #38bdf8, #34d399);
+  border-color: transparent;
+}
+
+.ios-switch input:checked + .slider::before {
+  transform: translateX(20px);
+}
+
+/* ---------- Channel Link Card & Rule Card ---------- */
+.channel-link-box {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+}
+
+.rule-urls { min-width: 0; flex: 1; word-break: break-all; }
+.rule-arrow { color: var(--frost); font-weight: 700; margin: 0 4px; }
+
+.sim-output {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(16, 185, 129, 0.10);
+  border: 1px solid rgba(52, 211, 153, 0.26);
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+/* ---------- Admin & Profile ---------- */
+.admin-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.mini-stat {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mini-stat strong { font-size: 15px; }
+
+.profile-hero {
+  border-radius: var(--radius-xl);
+  padding: 20px 18px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: linear-gradient(145deg, rgba(16, 39, 68, 0.72), rgba(29, 27, 65, 0.62));
+}
+
+.avatar-circle {
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #0ea5e9, #818cf8);
+  box-shadow: 0 10px 26px rgba(56, 189, 248, 0.32);
+}
+
+.profile-info h2 { font-size: 18px; font-weight: 800; }
+.profile-chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--frost);
+}
+
+.code-box {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(3, 7, 16, 0.72);
+  border: 1px solid rgba(103, 232, 249, 0.2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--frost);
+  word-break: break-all;
+}
+
+/* ---------- Bottom Floating iOS Tab Bar ---------- */
+.tab-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 30;
+  width: calc(100% - 24px);
+  max-width: 652px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 6px;
+  border-radius: 24px;
+  background: var(--glass-bg-strong);
+}
+
+.tab-btn {
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 18px;
+  font-size: 10.5px;
+  font-weight: 600;
+  transition: color 0.2s ease, background 0.2s ease, transform 0.14s ease;
+}
+
+.tab-btn svg { width: 20px; height: 20px; }
+.tab-btn:active { transform: scale(0.92); }
+.tab-btn.active {
+  color: #e0f2fe;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.24), rgba(129, 140, 248, 0.18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- Modals & Bottom Sheets ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(2, 6, 15, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+  animation: fadeIn 0.22s ease;
+}
+
+@media (min-width: 640px) {
+  .modal-backdrop { align-items: center; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 26px;
+  padding: 14px 18px 20px;
+  background: rgba(12, 19, 34, 0.92);
+  animation: sheetUp 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(32px) scale(0.97); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.sheet-handle {
+  width: 42px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 0 auto 14px;
+}
+
+.auth-header { text-align: center; margin-bottom: 14px; }
+.auth-logo { font-size: 36px; margin-bottom: 6px; filter: drop-shadow(0 0 12px rgba(103, 232, 249, 0.5)); }
+.auth-header h2 { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  margin-bottom: 14px;
+}
+
+.seg-btn {
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 9px;
+  border-radius: 11px;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.seg-btn.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(129, 140, 248, 0.26));
+  color: #f8fafc;
+}
+
+.step-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.step-dot {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.step-dot.active {
+  color: #041525;
+  background: linear-gradient(135deg, #67e8f9, #38bdf8);
+}
+
+.error-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(251, 113, 133, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fecdd3;
+  font-size: 12.5px;
+}
+
+.result-box {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+/* ---------- Empty States ---------- */
+.empty-state {
+  text-align: center;
+  padding: 28px 16px;
+  border-radius: var(--radius-xl);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.empty-state .empty-emoji { font-size: 34px; margin-bottom: 8px; }
+
+/* ---------- Toasts ---------- */
+.toast-stack {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: calc(100% - 28px);
+  max-width: 440px;
+  pointer-events: none;
+}
+
+.toast {
+  padding: 11px 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+  background: rgba(15, 25, 44, 0.92);
+  border: 1px solid rgba(103, 232, 249, 0.28);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  animation: toastIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.toast.toast-ok { border-color: rgba(52, 211, 153, 0.45); }
+.toast.toast-err { border-color: rgba(251, 113, 133, 0.5); }
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+</style>
+</head>
+<body>
+  <!-- Qishki atmosfera fonlari -->
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="aurora-orb orb-1"></div>
+    <div class="aurora-orb orb-2"></div>
+    <div class="aurora-orb orb-3"></div>
+  </div>
+  <canvas id="snowCanvas" aria-hidden="true"></canvas>
+
+  <!-- Toast bildirishnomalari -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Asosiy ilova konteyneri -->
+  <div class="app-shell">
+    <!-- Yuqori Glass Header -->
+    <header class="top-bar glass">
+      <div class="brand-wrap">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">AutoPost <span class="badge-pro">PRO</span></div>
+          <div id="connectionPill" class="conn-pill conn-wait">
+            <span class="pulse-dot"></span>
+            <span id="connectionLabel">Ulanmoqda...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btnSoundToggle" class="icon-btn glass-mini" title="Ovozni yoqish/o'chirish" aria-label="Ovoz">
+          <svg id="soundIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="soundIconOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button id="btnRefresh" class="icon-btn glass-mini" title="Yangilash" aria-label="Yangilash">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Kontent bo'limlari -->
+    <main class="main-content">
+      <!-- 1. JONLI STATISTIKA -->
+      <section id="tab-stats" class="tab-view active">
+        <div class="hero-card glass shimmer-border">
+          <div class="hero-top">
+            <div>
+              <div class="eyebrow">Yanvar • Jonli Monitoring</div>
+              <h1 id="heroStatusTitle" class="hero-title">Tizim faol</h1>
+              <p id="heroStatusSub" class="hero-sub">Avto-qayta ulanish himoyasi yoqilgan</p>
+            </div>
+            <label class="ios-switch" title="Monitoringni yoqish / o'chirish">
+              <input type="checkbox" id="heroMonitoringToggle" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="hero-meta">
+            <span class="meta-chip"><span class="chip-dot cyan"></span> Bugun: <strong id="statToday">0</strong></span>
+            <span class="meta-chip"><span class="chip-dot emerald"></span> Almashtirilgan link: <strong id="statReplaced">0</strong></span>
+            <span class="meta-chip"><span class="chip-dot indigo"></span> Uptime: <strong id="statUptime">0m</strong></span>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card glass">
+            <div class="kpi-icon cyan-bg">📥</div>
+            <div class="kpi-val" id="statSources">0</div>
+            <div class="kpi-label">Manba kanallar</div>
+          </div>
+          <div class="kpi-card glass">
+            <div class="kpi-icon indigo-bg">📤</div>
+            <div class="kpi-val" id="statTargets">0</div>
+            <div class="kpi-label">Qabul qiluvchi</div>
+          </div>
+          <div class="kpi-card glass">
+            <div class="kpi-icon emerald-bg">✅</div>
+            <div class="kpi-val" id="statSuccess">0</div>
+            <div class="kpi-label">Ko'chirilgan post</div>
+          </div>
+          <div class="kpi-card glass">
+            <div class="kpi-icon amber-bg">✏️</div>
+            <div class="kpi-val" id="statEdited">0</div>
+            <div class="kpi-label">Edit bilan tuzatildi</div>
+          </div>
+        </div>
+
+        <div class="card glass">
+          <div class="card-head">
+            <h3>So'nggi 12 soat faolligi</h3>
+            <span id="chartPeak" class="pill-soft">Jonli</span>
+          </div>
+          <div class="chart-wrap" id="activityChart"></div>
+        </div>
+
+        <div class="card glass">
+          <div class="card-head">
+            <h3>Oxirgi postlar oqimi</h3>
+            <span id="lastPostTime" class="muted-sm">Hali yo'q</span>
+          </div>
+          <div id="recentPostsList" class="feed-list"></div>
+        </div>
+      </section>
+
+      <!-- 2. KANALLAR BOSHQARUVI -->
+      <section id="tab-channels" class="tab-view">
+        <div class="section-head">
+          <div>
+            <h2>Kanallar boshqaruvi</h2>
+            <p class="muted-sm">Avval asosiy kanalni qo'shing, so'ng ichidagi tugma orqali 20–30 tagacha manba qo'shing.</p>
+          </div>
+          <button id="btnOpenAddTarget" class="btn-primary btn-sm">
+            <span>+ Asosiy kanal</span>
+          </button>
+        </div>
+
+        <div id="targetsList" class="stack-lg"></div>
+      </section>
+
+      <!-- 3. AQLLI LINK SOZLAMALARI -->
+      <section id="tab-links" class="tab-view">
+        <div class="section-head">
+          <div>
+            <h2>Aqlli Link Sozlamalari</h2>
+            <p class="muted-sm">Har bir kanal uchun alohida standart link belgilang. Link chiqmasa bot edit qilib tuzatadi.</p>
+          </div>
+        </div>
+
+        <!-- Global himoya tugmalari -->
+        <div class="card glass">
+          <div class="card-head"><h3>Avtomatik himoya</h3></div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Xatolikni tekshirib tahrirlash</div>
+              <div class="setting-desc">Post yuborilgach link borligini tekshiradi, chiqmasa edit orqali qo'yadi.</div>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="globalAutoVerify" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Barcha linklarni almashtirish</div>
+              <div class="setting-desc">Matn va yashirin hyperlink ichidagi barcha eski linklarni almashtiradi.</div>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="globalReplaceAll" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Link bo'lmasa oxiriga qo'shish</div>
+              <div class="setting-desc">Postda umuman havola bo'lmasa kanalning standart linkini biriktiradi.</div>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="globalAddIfNone" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="input-group mt-12">
+            <label class="input-label">Umumiy zaxira (fallback) link</label>
+            <div class="inline-form">
+              <input id="globalDefaultLinkInput" type="text" class="ios-input" placeholder="https://t.me/sizning_kanalingiz" />
+              <button id="btnSaveGlobalLink" class="btn-secondary">Saqlash</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Har bir kanal uchun alohida linklar -->
+        <div class="card glass">
+          <div class="card-head">
+            <h3>Kanallar bo'yicha standart linklar</h3>
+          </div>
+          <div id="perChannelLinksList" class="stack-md"></div>
+        </div>
+
+        <!-- Maxsus eski -> yangi qoidalar -->
+        <div class="card glass">
+          <div class="card-head">
+            <h3>Maxsus link qoidalari</h3>
+            <button id="btnOpenAddRule" class="btn-secondary btn-xs">+ Qoida</button>
+          </div>
+          <div id="linkRulesList" class="stack-sm"></div>
+        </div>
+
+        <!-- Jonli sinov (Live Tester) -->
+        <div class="card glass">
+          <div class="card-head">
+            <h3>Jonli link sinovi</h3>
+            <span class="pill-soft">Preview</span>
+          </div>
+          <div class="input-group">
+            <label class="input-label">Qaysi kanal qoidasi bilan tekshirish?</label>
+            <select id="simTargetSelect" class="ios-input"></select>
+          </div>
+          <div class="input-group mt-8">
+            <textarea id="simInputText" class="ios-textarea" rows="3" placeholder="Masalan: 🔥 Yangi aksiya! Batafsil: https://old-channel.uz yoki @eski_kanal"></textarea>
+          </div>
+          <button id="btnRunSimulate" class="btn-primary w-full mt-8">Almashtirishni tekshirish</button>
+          <div id="simOutputBox" class="sim-output hidden"></div>
+        </div>
+      </section>
+
+      <!-- 4. PROFIL -->
+      <section id="tab-profile" class="tab-view">
+        <div class="profile-hero glass shimmer-border">
+          <div id="profileAvatar" class="avatar-circle">TG</div>
+          <div class="profile-info">
+            <h2 id="profileName">Akkaunt ulanmagan</h2>
+            <div id="profileUsername" class="muted-sm">Kirish uchun quyidagi tugmani bosing</div>
+            <div id="profilePhone" class="profile-chip mt-6">Offline</div>
+          </div>
+        </div>
+
+        <div class="card glass">
+          <div class="card-head">
+            <h3>StringSession Xavfsizlik</h3>
+            <span id="sessionBadge" class="pill-soft">Faol emas</span>
+          </div>
+          <p class="muted-sm">Barcha session ma'lumotlari StringSession orqali xavfsiz ulanadi va terminalga chiqariladi.</p>
+          <div id="sessionPreviewBox" class="code-box mt-8">—</div>
+          <div class="btn-row mt-12">
+            <button id="btnCopySession" class="btn-secondary flex-1">Nusxa olish</button>
+            <button id="btnOpenAuthModal" class="btn-primary flex-1">Kirish / Almashtirish</button>
+          </div>
+          <button id="btnReconnect" class="btn-secondary w-full mt-8">🔄 Telegram ulanishini yangilash</button>
+          <button id="btnLogout" class="btn-danger w-full mt-8 hidden">Akkauntdan chiqish</button>
+        </div>
+
+        <div class="card glass">
+          <div class="card-head"><h3>Interfeys effektlari</h3></div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Yanvar qishki animatsiyalari</div>
+              <div class="setting-desc">Mayin qor yog'ishi va muzli aurora nuri.</div>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="prefSnowToggle" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Tugma bosish ovozlari</div>
+              <div class="setting-desc">iOS uslubidagi nozik tovush effektlari.</div>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="prefSoundToggle" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Pastki iOS Glass Tab Bar -->
+    <nav class="tab-bar glass" aria-label="Asosiy menyu">
+      <button class="tab-btn active" data-tab="stats">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/>
+        </svg>
+        <span>Statistika</span>
+      </button>
+      <button class="tab-btn" data-tab="channels">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+        </svg>
+        <span>Kanallar</span>
+      </button>
+      <button class="tab-btn" data-tab="links">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+        </svg>
+        <span>Linklar</span>
+      </button>
+      <button class="tab-btn" data-tab="profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/>
+        </svg>
+        <span>Profil</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: TELEGRAM AVTORIZATSIYA (Telefon -> Kod -> 2FA / Session)      -->
+  <!-- ===================================================================== -->
+  <div id="authModal" class="modal-backdrop hidden">
+    <div class="modal-sheet glass auth-sheet">
+      <div class="sheet-handle"></div>
+      <div class="auth-header">
+        <div class="auth-logo">❄️</div>
+        <h2>Telegram akkauntga kirish</h2>
+        <p class="muted-sm">Session xavfsiz StringSession orqali ulanadi va terminalda chiqariladi.</p>
+      </div>
+
+      <div class="segmented-control">
+        <button class="seg-btn active" data-auth-mode="phone">Telefon orqali</button>
+        <button class="seg-btn" data-auth-mode="session">StringSession</button>
+      </div>
+
+      <!-- Telefon -> Kod -> 2FA bosqichlari -->
+      <div id="authPhoneFlow">
+        <div class="step-dots">
+          <span class="step-dot active" data-step-dot="1">1. Raqam</span>
+          <span class="step-dot" data-step-dot="2">2. Kod</span>
+          <span class="step-dot" data-step-dot="3">3. 2FA</span>
+        </div>
+
+        <div id="authStep1" class="auth-step">
+          <label class="input-label">Telefon raqam (xalqaro formatda)</label>
+          <input id="authPhoneInput" type="tel" class="ios-input" placeholder="+998901234567" autocomplete="tel" />
+          <button id="btnSendCode" class="btn-primary w-full mt-12">Rasmiy kod yuborish</button>
+        </div>
+
+        <div id="authStep2" class="auth-step hidden">
+          <label class="input-label">Telegramdan kelgan tasdiqlash kodi</label>
+          <input id="authCodeInput" type="text" inputmode="numeric" class="ios-input otp-input" placeholder="12345" maxlength="8" />
+          <div class="btn-row mt-12">
+            <button id="btnBackToPhone" class="btn-secondary flex-1">Orqaga</button>
+            <button id="btnVerifyCode" class="btn-primary flex-1">Tasdiqlash</button>
+          </div>
+        </div>
+
+        <div id="authStep3" class="auth-step hidden">
+          <label class="input-label">2FA (ikki bosqichli) parolingiz</label>
+          <input id="auth2faInput" type="password" class="ios-input" placeholder="Parolni kiriting" />
+          <div class="btn-row mt-12">
+            <button id="btnCancel2fa" class="btn-secondary flex-1">Bekor qilish</button>
+            <button id="btnVerify2fa" class="btn-primary flex-1">Kirishni yakunlash</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- StringSession bilan tezkor kirish -->
+      <div id="authSessionFlow" class="hidden">
+        <label class="input-label">Terminaldan olingan SESSION_STRING</label>
+        <textarea id="authSessionInput" class="ios-textarea code-font" rows="4" placeholder="1BVtsOHwBu..."></textarea>
+        <button id="btnConnectSession" class="btn-primary w-full mt-12">Session bilan ulanish</button>
+      </div>
+
+      <div id="authErrorBox" class="error-banner hidden mt-12"></div>
+      <button id="btnCloseAuthModal" class="btn-ghost w-full mt-8 hidden">Yopish</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: QABUL QILUVCHI KANAL QO'SHISH                                -->
+  <!-- ===================================================================== -->
+  <div id="addTargetModal" class="modal-backdrop hidden">
+    <div class="modal-sheet glass">
+      <div class="sheet-handle"></div>
+      <h3>Asosiy (qabul qiluvchi) kanal</h3>
+      <p class="muted-sm mt-4">Telegram akkauntingiz bu kanalda admin bo'lishi kerak.</p>
+      <div class="input-group mt-12">
+        <label class="input-label">Kanal havolasi yoki @username</label>
+        <input id="newTargetLink" type="text" class="ios-input" placeholder="https://t.me/my_channel yoki @my_channel" />
+      </div>
+      <div class="input-group mt-12">
+        <label class="input-label">Bu kanal uchun maxsus standart link (ixtiyoriy)</label>
+        <input id="newTargetDefaultLink" type="text" class="ios-input" placeholder="https://t.me/my_channel" />
+      </div>
+      <div class="btn-row mt-16">
+        <button class="btn-secondary flex-1" data-close-modal="addTargetModal">Bekor</button>
+        <button id="btnSubmitTarget" class="btn-primary flex-1">Qo'shish</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: MANBA KANALLAR QO'SHISH (20–30 tagacha ommaviy)              -->
+  <!-- ===================================================================== -->
+  <div id="addSourceModal" class="modal-backdrop hidden">
+    <div class="modal-sheet glass">
+      <div class="sheet-handle"></div>
+      <h3 id="addSourceModalTitle">Manba kanallar qo'shish</h3>
+      <p id="addSourceModalSub" class="muted-sm mt-4">Har bir qatorga bittadan link yozing (30 tagacha).</p>
+      <div class="input-group mt-12">
+        <label class="input-label">Kanal havolalari (ochiq yoki yopiq invite link)</label>
+        <textarea id="newSourceLinks" class="ios-textarea" rows="6" placeholder="https://t.me/kanal1&#10;https://t.me/kanal2&#10;https://t.me/+MaxfiyInviteKod"></textarea>
+      </div>
+      <div id="sourceAddResult" class="result-box hidden mt-12"></div>
+      <div class="btn-row mt-16">
+        <button class="btn-secondary flex-1" data-close-modal="addSourceModal">Yopish</button>
+        <button id="btnSubmitSources" class="btn-primary flex-1">Qo'shish</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: LINK QOIDASI QO'SHISH                                        -->
+  <!-- ===================================================================== -->
+  <div id="addRuleModal" class="modal-backdrop hidden">
+    <div class="modal-sheet glass">
+      <div class="sheet-handle"></div>
+      <h3>Yangi link qoidasi</h3>
+      <div class="input-group mt-12">
+        <label class="input-label">Qaysi kanal uchun?</label>
+        <select id="ruleTargetSelect" class="ios-input"></select>
+      </div>
+      <div class="input-group mt-12">
+        <label class="input-label">Eski link (manbadan keladigan)</label>
+        <input id="ruleOldUrl" type="text" class="ios-input" placeholder="https://old-site.uz yoki @old_kanal" />
+      </div>
+      <div class="input-group mt-12">
+        <label class="input-label">Yangi link (sizning linkingiz)</label>
+        <input id="ruleNewUrl" type="text" class="ios-input" placeholder="https://t.me/my_channel" />
+      </div>
+      <div class="btn-row mt-16">
+        <button class="btn-secondary flex-1" data-close-modal="addRuleModal">Bekor</button>
+        <button id="btnSubmitRule" class="btn-primary flex-1">Saqlash</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+/* ============================================================================
+ * AUTO POST MANAGER PRO — Qishki iOS Glassmorphism Web App
+ * ============================================================================ */
+
+(() => {
+  "use strict";
+
+  const tg = window.Telegram?.WebApp || null;
+  if (tg) {
+    try {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor?.("#050811");
+      tg.setBackgroundColor?.("#050811");
+    } catch (_) {}
+  }
+
+  // -------------------- Holat (State) --------------------
+  const state = {
+    auth: null,
+    stats: null,
+    targets: [],
+    sources: [],
+    rules: [],
+    recent_posts: [],
+    logs: [],
+    settings: {
+      monitoring_active: true,
+      replace_all_links: true,
+      add_link_if_none: true,
+      auto_verify_edit: true,
+      default_new_link: "",
+      max_sources_per_target: 30,
+    },
+    uptime_sec: 0,
+    expandedTargets: new Set(),
+    activeSourceTargetId: null,
+    soundEnabled: localStorage.getItem("ap_sound") !== "0",
+    snowEnabled: localStorage.getItem("ap_snow") !== "0",
+    wsConnected: false,
+    authModalPromptedOnce: false,
+  };
+
+  // -------------------- Yordamchilar --------------------
+  const $ = (id) => document.getElementById(id);
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatUptime(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}k ${h}s`;
+    if (h > 0) return `${h}s ${m}d`;
+    return `${m}m`;
+  }
+
+  function haptic(type = "light") {
+    try {
+      if (!tg?.HapticFeedback) return;
+      if (type === "success" || type === "error" || type === "warning") {
+        tg.HapticFeedback.notificationOccurred(type);
+      } else {
+        tg.HapticFeedback.impactOccurred(type);
+      }
+    } catch (_) {}
+  }
+
+  // -------------------- Web Audio API Tugma Ovozlari --------------------
+  const SoundFX = {
+    ctx: null,
+    _ensure() {
+      if (!state.soundEnabled) return null;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    },
+    tone(freq, dur = 0.055, type = "sine", vol = 0.05, delay = 0) {
+      const ctx = this._ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    },
+    tap() {
+      this.tone(720, 0.04, "triangle", 0.035);
+      haptic("light");
+    },
+    toggle(on) {
+      this.tone(on ? 520 : 420, 0.05, "sine", 0.04);
+      this.tone(on ? 780 : 310, 0.07, "sine", 0.045, 0.045);
+      haptic("selection");
+    },
+    success() {
+      this.tone(587, 0.08, "sine", 0.05, 0);
+      this.tone(880, 0.14, "sine", 0.055, 0.07);
+      haptic("success");
+    },
+    error() {
+      this.tone(240, 0.11, "sawtooth", 0.035, 0);
+      this.tone(180, 0.14, "sawtooth", 0.03, 0.09);
+      haptic("error");
+    },
+  };
+
+  // -------------------- Yanvar Qishki Qor Animatsiyasi --------------------
+  const SnowFX = {
+    canvas: $("snowCanvas"),
+    ctx: null,
+    flakes: [],
+    rafId: null,
+    init() {
+      if (!this.canvas) return;
+      this.ctx = this.canvas.getContext("2d");
+      this.resize();
+      window.addEventListener("resize", () => this.resize());
+      this.flakes = Array.from({ length: 48 }, () => this.spawn(true));
+      this.applyToggle();
+    },
+    resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.w = window.innerWidth;
+      this.h = window.innerHeight;
+      this.canvas.width = Math.floor(this.w * dpr);
+      this.canvas.height = Math.floor(this.h * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    },
+    spawn(randomY = false) {
+      return {
+        x: Math.random() * this.w,
+        y: randomY ? Math.random() * this.h : -10,
+        r: 1 + Math.random() * 2.5,
+        vy: 0.35 + Math.random() * 0.85,
+        vx: -0.25 + Math.random() * 0.5,
+        sway: Math.random() * Math.PI * 2,
+        a: 0.25 + Math.random() * 0.55,
+      };
+    },
+    step() {
+      if (!state.snowEnabled) {
+        this.rafId = null;
+        return;
+      }
+      this.ctx.clearRect(0, 0, this.w, this.h);
+      for (let i = 0; i < this.flakes.length; i++) {
+        const f = this.flakes[i];
+        f.sway += 0.014;
+        f.y += f.vy;
+        f.x += f.vx + Math.sin(f.sway) * 0.28;
+        if (f.y > this.h + 12 || f.x < -12 || f.x > this.w + 12) {
+          this.flakes[i] = this.spawn(false);
+        }
+        this.ctx.beginPath();
+        this.ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        this.ctx.fillStyle = `rgba(224, 242, 254, ${f.a})`;
+        this.ctx.fill();
+      }
+      this.rafId = requestAnimationFrame(() => this.step());
+    },
+    applyToggle() {
+      this.canvas.classList.toggle("disabled", !state.snowEnabled);
+      if (state.snowEnabled && !this.rafId) {
+        this.step();
+      }
+    },
+  };
+
+  // -------------------- Toast Bildirishnomalar --------------------
+  function toast(message, kind = "info") {
+    const stack = $("toastStack");
+    const el = document.createElement("div");
+    el.className = `toast ${kind === "ok" ? "toast-ok" : kind === "err" ? "toast-err" : ""}`;
+    el.textContent = message;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transform = "translateY(-10px) scale(0.96)";
+      el.style.transition = "0.22s ease";
+      setTimeout(() => el.remove(), 240);
+    }, 3200);
+  }
+
+  // -------------------- API Client --------------------
+  async function api(path, options = {}) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (tg?.initData) headers["X-Telegram-Init-Data"] = tg.initData;
+    const savedKey = new URLSearchParams(location.search).get("key");
+    if (savedKey) headers["X-Admin-Key"] = savedKey;
+
+    const resp = await fetch(path, { ...options, headers });
+    const data = await resp.json().catch(() => ({ ok: false, error: "Server javobi o'qilmadi" }));
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || `Xatolik (${resp.status})`);
+    }
+    return data.data;
+  }
+
+  // -------------------- WebSocket (Avto-qayta ulanish bilan) --------------------
+  let ws = null;
+  let wsRetryDelay = 1500;
+  let wsTimer = null;
+
+  function connectWS() {
+    clearTimeout(wsTimer);
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams();
+    if (tg?.initData) params.set("initData", tg.initData);
+    const key = new URLSearchParams(location.search).get("key");
+    if (key) params.set("key", key);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+
+    try {
+      ws = new WebSocket(`${proto}//${location.host}/ws${qs}`);
+    } catch (_) {
+      scheduleWsReconnect();
+      return;
+    }
+
+    ws.onopen = () => {
+      state.wsConnected = true;
+      wsRetryDelay = 1500;
+      renderConnectionStatus();
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.event === "auth_status") {
+          state.auth = msg.data;
+          renderConnectionStatus();
+          renderProfile();
+        } else if (msg.event === "post_event" || msg.event === "state_refresh") {
+          refreshAll(false);
+        }
+      } catch (_) {}
+    };
+
+    ws.onclose = () => {
+      state.wsConnected = false;
+      renderConnectionStatus();
+      scheduleWsReconnect();
+    };
+
+    ws.onerror = () => {
+      try { ws.close(); } catch (_) {}
+    };
+  }
+
+  function scheduleWsReconnect() {
+    clearTimeout(wsTimer);
+    wsTimer = setTimeout(() => {
+      connectWS();
+      wsRetryDelay = Math.min(wsRetryDelay * 1.6, 15000);
+    }, wsRetryDelay);
+  }
+
+  // -------------------- Ma'lumotlarni yuklash --------------------
+  async function refreshAll(showSpin = false) {
+    const btn = $("btnRefresh");
+    if (showSpin && btn) btn.classList.add("spinning");
+    try {
+      const data = await api("/api/bootstrap");
+      state.auth = data.auth;
+      state.stats = data.stats;
+      state.targets = data.targets || [];
+      state.sources = data.sources || [];
+      state.rules = data.rules || [];
+      state.recent_posts = data.recent_posts || [];
+      state.logs = data.logs || [];
+      state.settings = { ...state.settings, ...(data.settings || {}) };
+      state.uptime_sec = data.uptime_sec || 0;
+
+      renderAll();
+
+      // Web App ochilganda Telegram akkaunt ulanmagan bo'lsa avtomatik login oynasini ko'rsatamiz
+      if (!state.auth?.authorized && !state.authModalPromptedOnce) {
+        state.authModalPromptedOnce = true;
+        openAuthModal(false);
+      }
+    } catch (err) {
+      if (showSpin) toast(err.message, "err");
+    } finally {
+      if (btn) setTimeout(() => btn.classList.remove("spinning"), 350);
+    }
+  }
+
+  // -------------------- Render funksiyalari --------------------
+  function renderAll() {
+    renderConnectionStatus();
+    renderStats();
+    renderChannels();
+    renderLinksTab();
+    renderProfile();
+  }
+
+  function renderConnectionStatus() {
+    const pill = $("connectionPill");
+    const label = $("connectionLabel");
+    pill.className = "conn-pill";
+
+    if (!state.auth) {
+      pill.classList.add("conn-wait");
+      label.textContent = "Ulanmoqda...";
+      return;
+    }
+
+    if (!state.auth.authorized) {
+      pill.classList.add("conn-err");
+      label.textContent = "Akkauntga kirilmagan";
+      return;
+    }
+
+    if (state.auth.connected) {
+      pill.classList.add("conn-ok");
+      label.textContent = state.wsConnected ? "Jonli ulangan" : "Ulangan (sync)";
+    } else if (state.auth.state === "reconnecting") {
+      pill.classList.add("conn-wait");
+      label.textContent = `Qayta ulanmoqda (#${state.auth.reconnect_attempts})...`;
+    } else {
+      pill.classList.add("conn-err");
+      label.textContent = "Aloqa uzildi";
+    }
+  }
+
+  function renderStats() {
+    const st = state.stats || {};
+    const mon = !!st.monitoring;
+    $("heroMonitoringToggle").checked = mon;
+    $("heroStatusTitle").textContent = mon ? "Tizim faol" : "To'xtatilgan";
+    $("heroStatusSub").textContent = mon
+      ? "Yangi postlar real-vaqt rejimida kuzatilmoqda"
+      : "Monitoring vaqtincha pauza holatida";
+
+    $("statToday").textContent = st.today ?? 0;
+    $("statReplaced").textContent = st.replaced_links ?? 0;
+    $("statUptime").textContent = formatUptime(state.uptime_sec);
+    $("statSources").textContent = st.sources ?? 0;
+    $("statTargets").textContent = st.targets ?? 0;
+    $("statSuccess").textContent = st.success ?? 0;
+    $("statEdited").textContent = st.edited ?? 0;
+    $("lastPostTime").textContent = st.last_post || "Hali yo'q";
+
+    renderChart(st.chart || []);
+    renderRecentPosts();
+  }
+
+  function renderChart(points) {
+    const wrap = $("activityChart");
+    if (!points.length) {
+      wrap.innerHTML = `<div class="muted-sm" style="padding-top:52px;text-align:center;">Hali ma'lumot yo'q</div>`;
+      return;
+    }
+
+    const w = 520;
+    const h = 135;
+    const padX = 16;
+    const padTop = 18;
+    const padBot = 24;
+    const maxVal = Math.max(1, ...points.map((p) => p.count));
+    $("chartPeak").textContent = `Maks: ${Math.max(0, ...points.map((p) => p.count))}`;
+
+    const stepX = points.length > 1 ? (w - padX * 2) / (points.length - 1) : 0;
+    const coords = points.map((p, i) => {
+      const x = padX + i * stepX;
+      const y = h - padBot - (p.count / maxVal) * (h - padTop - padBot);
+      return { x, y, label: p.label, count: p.count };
+    });
+
+    let linePath = `M ${coords[0].x} ${coords[0].y}`;
+    for (let i = 1; i < coords.length; i++) {
+      const prev = coords[i - 1];
+      const curr = coords[i];
+      const cx = (prev.x + curr.x) / 2;
+      linePath += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
+    }
+    const areaPath = `${linePath} L ${coords[coords.length - 1].x} ${h - padBot} L ${coords[0].x} ${h - padBot} Z`;
+
+    const dots = coords
+      .map(
+        (c) =>
+          `<circle cx="${c.x}" cy="${c.y}" r="${c.count > 0 ? 3.5 : 2}" fill="${c.count > 0 ? "#67e8f9" : "rgba(148,163,184,0.45)"}" />`
+      )
+      .join("");
+
+    const labels = coords
+      .filter((_, idx) => idx % 2 === 0 || idx === coords.length - 1)
+      .map(
+        (c) =>
+          `<text x="${c.x}" y="${h - 4}" text-anchor="middle" fill="rgba(148,163,184,0.75)" font-size="10">${esc(c.label)}</text>`
+      )
+      .join("");
+
+    wrap.innerHTML = `
+      <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.42" />
+            <stop offset="100%" stop-color="#6366f1" stop-opacity="0.0" />
+          </linearGradient>
+          <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#67e8f9" />
+            <stop offset="100%" stop-color="#818cf8" />
+          </linearGradient>
+        </defs>
+        <path d="${areaPath}" fill="url(#areaGrad)" />
+        <path d="${linePath}" fill="none" stroke="url(#lineGrad)" stroke-width="2.5" stroke-linecap="round" />
+        ${dots}
+        ${labels}
+      </svg>
+    `;
+  }
+
+  function renderRecentPosts() {
+    const list = $("recentPostsList");
+    if (!state.recent_posts.length) {
+      list.innerHTML = `<div class="empty-state"><div class="empty-emoji">❄️</div>Hali ko'chirilgan postlar yo'q. Manba kanalga post tushishi bilan bu yerda jonli ko'rinadi.</div>`;
+      return;
+    }
+
+    list.innerHTML = state.recent_posts
+      .slice(0, 12)
+      .map((p) => {
+        const badge =
+          p.status !== "success"
+            ? `<span class="status-badge badge-err">Xato</span>`
+            : p.was_edited
+            ? `<span class="status-badge badge-edit">Edit bilan tuzatildi</span>`
+            : `<span class="status-badge badge-ok">Tasdiqlandi</span>`;
+        const title = esc(p.caption_preview || `[${p.post_type || "post"}]`);
+        const src = esc(p.source_title || `ID ${p.source_chat_id}`);
+        const tgt = esc(p.target_title || "");
+        return `
+          <div class="feed-item">
+            <div class="feed-body">
+              <div class="feed-title">${title}</div>
+              <div class="feed-meta">
+                <span>${src}${tgt ? ` → ${tgt}` : ""}</span>
+                <span>• ${esc(p.post_type || "post")}</span>
+                <span>• ${esc((p.created_at || "").slice(11, 19))}</span>
+              </div>
+            </div>
+            ${badge}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderChannels() {
+    const container = $("targetsList");
+    const maxLimit = state.settings.max_sources_per_target || 30;
+
+    if (!state.targets.length) {
+      container.innerHTML = `
+        <div class="empty-state glass">
+          <div class="empty-emoji">📡</div>
+          <p><strong>Hali asosiy (qabul qiluvchi) kanal qo'shilmagan.</strong></p>
+          <p class="muted-sm mt-6">Yuqoridagi "+ Asosiy kanal" tugmasini bosib o'z kanalingizni qo'shing, shundan so'ng uning ichiga 20–30 tagacha manba kanal biriktira olasiz.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = state.targets
+      .map((t) => {
+        const bound = state.sources.filter((s) => s.target_chat_id === t.chat_id);
+        const pct = Math.min(100, Math.round((bound.length / maxLimit) * 100));
+        const expanded = state.expandedTargets.has(t.chat_id);
+        const customLink = t.default_link || state.settings.default_new_link || "";
+
+        const sourcesHtml = bound.length
+          ? bound
+              .map(
+                (s) => `
+            <div class="source-item">
+              <div style="min-width:0;flex:1;">
+                <div class="source-name">${s.is_private ? "🔒" : "🌐"} ${esc(s.title)}</div>
+                <div class="muted-sm">${s.username ? `@${esc(s.username)}` : `ID: ${s.chat_id}`}</div>
+              </div>
+              <div class="source-controls">
+                <label class="ios-switch" style="transform:scale(0.82);">
+                  <input type="checkbox" data-toggle-source="${s.chat_id}" ${s.is_active ? "checked" : ""} />
+                  <span class="slider"></span>
+                </label>
+                <button class="btn-danger btn-xs" data-del-source="${s.chat_id}" title="O'chirish">✕</button>
+              </div>
+            </div>
+          `
+              )
+              .join("")
+          : `<div class="muted-sm" style="text-align:center;padding:8px 0;">Bu kanalga hali manba kanal qo'shilmagan.</div>`;
+
+        return `
+          <div class="target-card glass shimmer-border">
+            <div class="target-top">
+              <div style="min-width:0;flex:1;">
+                <div class="target-title">${t.is_private ? "🔒" : "📢"} ${esc(t.title)}</div>
+                <div class="target-sub">${t.username ? `@${esc(t.username)}` : "Yopiq kanal"} • ID: ${t.chat_id}</div>
+                <div class="target-link-pill">🔗 ${customLink ? esc(customLink) : "Standart link belgilanmagan"}</div>
+              </div>
+              <button class="btn-danger btn-xs" data-del-target="${t.chat_id}" title="Kanalni o'chirish">O'chirish</button>
+            </div>
+
+            <div class="progress-wrap">
+              <div class="progress-meta">
+                <span>Manba kanallar</span>
+                <strong>${bound.length} / ${maxLimit}</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+
+            <div class="target-actions">
+              <button class="btn-primary btn-sm flex-1" data-add-source-for="${t.chat_id}" data-target-title="${esc(t.title)}" data-source-count="${bound.length}">
+                + Manba qo'shish (${bound.length}/${maxLimit})
+              </button>
+              <button class="btn-secondary btn-sm" data-expand-target="${t.chat_id}">
+                ${expanded ? "Yopish ▲" : `Ro'yxat (${bound.length}) ▼`}
+              </button>
+            </div>
+
+            ${expanded ? `<div class="sources-drawer">${sourcesHtml}</div>` : ""}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderLinksTab() {
+    $("globalAutoVerify").checked = !!state.settings.auto_verify_edit;
+    $("globalReplaceAll").checked = !!state.settings.replace_all_links;
+    $("globalAddIfNone").checked = !!state.settings.add_link_if_none;
+    if (document.activeElement !== $("globalDefaultLinkInput")) {
+      $("globalDefaultLinkInput").value = state.settings.default_new_link || "";
+    }
+
+    // Har bir kanal uchun alohida standart link sozlamasi
+    const perWrap = $("perChannelLinksList");
+    if (!state.targets.length) {
+      perWrap.innerHTML = `<div class="muted-sm">Avval "Kanallar" bo'limidan asosiy kanal qo'shing.</div>`;
+    } else {
+      perWrap.innerHTML = state.targets
+        .map(
+          (t) => `
+        <div class="channel-link-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:13.5px;">${esc(t.title)}</strong>
+            <span class="pill-soft">${t.edited_count || 0} edit</span>
+          </div>
+          <div class="inline-form">
+            <input type="text" class="ios-input" data-target-link-input="${t.chat_id}" value="${esc(t.default_link || "")}" placeholder="https://t.me/bu_kanal_linki" />
+            <button class="btn-primary btn-sm" data-save-target-link="${t.chat_id}">Saqlash</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:9px;font-size:11.5px;color:var(--text-secondary);">
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" data-tgt-flag="replace_all" data-tgt-id="${t.chat_id}" ${t.replace_all ? "checked" : ""} /> Barcha link
+            </label>
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" data-tgt-flag="add_if_none" data-tgt-id="${t.chat_id}" ${t.add_if_none ? "checked" : ""} /> Yo'q bo'lsa qo'sh
+            </label>
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" data-tgt-flag="auto_verify" data-tgt-id="${t.chat_id}" ${t.auto_verify ? "checked" : ""} /> Tekshir + Edit
+            </label>
+          </div>
+        </div>
+      `
+        )
+        .join("");
+    }
+
+    // Link qoidalari
+    const rulesWrap = $("linkRulesList");
+    if (!state.rules.length) {
+      rulesWrap.innerHTML = `<div class="muted-sm">Hali maxsus qoidalar yo'q. Standart link avtomatik barcha linklarni almashtiradi.</div>`;
+    } else {
+      rulesWrap.innerHTML = state.rules
+        .map(
+          (r) => `
+        <div class="rule-row">
+          <div class="rule-urls">
+            <span>${esc(r.old_url)}</span>
+            <span class="rule-arrow">→</span>
+            <strong style="color:var(--frost);">${esc(r.new_url)}</strong>
+            <div class="muted-sm">${r.target_title ? `Kanal: ${esc(r.target_title)}` : "Barcha kanallar (global)"}</div>
+          </div>
+          <button class="btn-danger btn-xs" data-del-rule="${r.id}">✕</button>
+        </div>
+      `
+        )
+        .join("");
+    }
+
+    // Select dropdowns (simulator & add rule modal)
+    const opts = `<option value="all">Global sozlama</option>` +
+      state.targets.map((t) => `<option value="${t.chat_id}">${esc(t.title)}</option>`).join("");
+    const simSel = $("simTargetSelect");
+    const ruleSel = $("ruleTargetSelect");
+    const prevSim = simSel.value;
+    simSel.innerHTML = opts;
+    if (prevSim) simSel.value = prevSim;
+    ruleSel.innerHTML = opts;
+  }
+
+  function renderProfile() {
+    const a = state.auth || {};
+    const u = a.user;
+    if (u) {
+      const initials = (u.full_name || "TG")
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((x) => x[0]?.toUpperCase() || "")
+        .join("");
+      $("profileAvatar").textContent = initials || "TG";
+      $("profileName").textContent = u.full_name;
+      $("profileUsername").textContent = u.username ? `@${u.username}` : `ID: ${u.id}`;
+      $("profilePhone").textContent = u.phone || (a.connected ? "Online" : "Offline");
+      $("sessionBadge").textContent = a.connected ? "Faol" : "Ulanmagan";
+      $("sessionPreviewBox").textContent = a.session_preview || "—";
+      $("btnLogout").classList.remove("hidden");
+    } else {
+      $("profileAvatar").textContent = "TG";
+      $("profileName").textContent = "Akkaunt ulanmagan";
+      $("profileUsername").textContent = "Kirish uchun quyidagi tugmani bosing";
+      $("profilePhone").textContent = "Offline";
+      $("sessionBadge").textContent = "Faol emas";
+      $("sessionPreviewBox").textContent = "—";
+      $("btnLogout").classList.add("hidden");
+    }
+
+    $("prefSnowToggle").checked = state.snowEnabled;
+    $("prefSoundToggle").checked = state.soundEnabled;
+    $("soundIconOn").classList.toggle("hidden", !state.soundEnabled);
+    $("soundIconOff").classList.toggle("hidden", state.soundEnabled);
+  }
+
+  // -------------------- Modallar & Auth Wizard --------------------
+  function openModal(id) {
+    $(id).classList.remove("hidden");
+    SoundFX.tap();
+  }
+
+  function closeModal(id) {
+    $(id).classList.add("hidden");
+    SoundFX.tap();
+  }
+
+  function setAuthStep(stepNum) {
+    [1, 2, 3].forEach((n) => {
+      $(`authStep${n}`).classList.toggle("hidden", n !== stepNum);
+      const dot = document.querySelector(`[data-step-dot="${n}"]`);
+      if (dot) dot.classList.toggle("active", n === stepNum);
+    });
+    $("authErrorBox").classList.add("hidden");
+  }
+
+  function openAuthModal(canClose = true) {
+    $("authErrorBox").classList.add("hidden");
+    $("btnCloseAuthModal").classList.toggle("hidden", !canClose && !state.auth?.authorized);
+    setAuthStep(state.auth?.awaiting_2fa ? 3 : 1);
+    openModal("authModal");
+  }
+
+  function showAuthError(msg) {
+    const box = $("authErrorBox");
+    box.textContent = msg;
+    box.classList.remove("hidden");
+    SoundFX.error();
+  }
+
+  // -------------------- Tab Navigation --------------------
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `tab-${target}`));
+      SoundFX.tap();
+    });
+  });
+
+  // Modal yopish
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+  });
+
+  // Header controls
+  $("btnRefresh").addEventListener("click", () => {
+    SoundFX.tap();
+    refreshAll(true);
+  });
+
+  function toggleSound(val) {
+    state.soundEnabled = val;
+    localStorage.setItem("ap_sound", val ? "1" : "0");
+    renderProfile();
+    if (val) SoundFX.toggle(true);
+  }
+
+  $("btnSoundToggle").addEventListener("click", () => toggleSound(!state.soundEnabled));
+  $("prefSoundToggle").addEventListener("change", (e) => toggleSound(e.target.checked));
+
+  $("prefSnowToggle").addEventListener("change", (e) => {
+    state.snowEnabled = e.target.checked;
+    localStorage.setItem("ap_snow", state.snowEnabled ? "1" : "0");
+    SnowFX.applyToggle();
+    SoundFX.toggle(state.snowEnabled);
+  });
+
+  // Monitoring toggle
+  async function setMonitoring(on) {
+    try {
+      await api("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ monitoring_active: on }),
+      });
+      SoundFX.toggle(on);
+      toast(on ? "Monitoring yoqildi" : "Monitoring to'xtatildi", "ok");
+      await refreshAll(false);
+    } catch (err) {
+      SoundFX.error();
+      toast(err.message, "err");
+    }
+  }
+
+  $("heroMonitoringToggle").addEventListener("change", (e) => setMonitoring(e.target.checked));
+
+  $("btnReconnect").addEventListener("click", async () => {
+    const btn = $("btnReconnect");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = "⏳ Qayta ulanmoqda...";
+    SoundFX.tap();
+    try {
+      await api("/api/auth/reconnect", { method: "POST" });
+      SoundFX.success();
+      toast("Telegram ulanishi yangilandi!", "ok");
+      await refreshAll(false);
+    } catch (err) {
+      SoundFX.error();
+      toast(err.message, "err");
+    } finally {
+      btn.textContent = orig;
+      setTimeout(() => { btn.disabled = false; }, 1500);
+    }
+  });
+
+  // -------------------- Auth Wizard Events --------------------
+  document.querySelectorAll("[data-auth-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-auth-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+      const mode = btn.dataset.authMode;
+      $("authPhoneFlow").classList.toggle("hidden", mode !== "phone");
+      $("authSessionFlow").classList.toggle("hidden", mode !== "session");
+      $("authErrorBox").classList.add("hidden");
+      SoundFX.tap();
+    });
+  });
+
+  $("btnOpenAuthModal").addEventListener("click", () => openAuthModal(true));
+  $("btnCloseAuthModal").addEventListener("click", () => closeModal("authModal"));
+
+  $("btnSendCode").addEventListener("click", async () => {
+    const phone = $("authPhoneInput").value.trim();
+    if (!phone) return showAuthError("Telefon raqamni kiriting!");
+    const btn = $("btnSendCode");
+    btn.disabled = true;
+    try {
+      await api("/api/auth/send-code", { method: "POST", body: JSON.stringify({ phone }) });
+      SoundFX.success();
+      toast("Tasdiqlash kodi Telegramga yuborildi!", "ok");
+      setAuthStep(2);
+    } catch (err) {
+      showAuthError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btnBackToPhone").addEventListener("click", async () => {
+    await api("/api/auth/cancel", { method: "POST" }).catch(() => {});
+    setAuthStep(1);
+    SoundFX.tap();
+  });
+
+  $("btnVerifyCode").addEventListener("click", async () => {
+    const code = $("authCodeInput").value.trim();
+    if (!code) return showAuthError("Tasdiqlash kodini kiriting!");
+    const btn = $("btnVerifyCode");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/auth/verify-code", { method: "POST", body: JSON.stringify({ code }) });
+      if (res.status === "2fa_required") {
+        toast("2FA parolingizni kiriting", "info");
+        setAuthStep(3);
+      } else {
+        SoundFX.success();
+        toast("Muvaffaqiyatli ulandi! Session terminalda chiqarildi.", "ok");
+        closeModal("authModal");
+        await refreshAll(false);
+      }
+    } catch (err) {
+      showAuthError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btnCancel2fa").addEventListener("click", async () => {
+    await api("/api/auth/cancel", { method: "POST" }).catch(() => {});
+    setAuthStep(1);
+    SoundFX.tap();
+  });
+
+  $("btnVerify2fa").addEventListener("click", async () => {
+    const password = $("auth2faInput").value;
+    if (!password) return showAuthError("2FA parolni kiriting!");
+    const btn = $("btnVerify2fa");
+    btn.disabled = true;
+    try {
+      await api("/api/auth/verify-2fa", { method: "POST", body: JSON.stringify({ password }) });
+      SoundFX.success();
+      toast("2FA tasdiqlandi! Akkaunt ulandi.", "ok");
+      $("auth2faInput").value = "";
+      closeModal("authModal");
+      await refreshAll(false);
+    } catch (err) {
+      showAuthError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btnConnectSession").addEventListener("click", async () => {
+    const session_string = $("authSessionInput").value.trim();
+    if (!session_string) return showAuthError("SESSION_STRING kodini kiriting!");
+    const btn = $("btnConnectSession");
+    btn.disabled = true;
+    try {
+      await api("/api/auth/session-string", { method: "POST", body: JSON.stringify({ session_string }) });
+      SoundFX.success();
+      toast("StringSession muvaffaqiyatli ulandi!", "ok");
+      $("authSessionInput").value = "";
+      closeModal("authModal");
+      await refreshAll(false);
+    } catch (err) {
+      showAuthError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btnCopySession").addEventListener("click", async () => {
+    SoundFX.tap();
+    try {
+      const res = await api("/api/auth/export-session", { method: "POST" });
+      await navigator.clipboard.writeText(res.session_string);
+      SoundFX.success();
+      toast("SESSION_STRING nusxa olindi! Hech kimga bermang.", "ok");
+    } catch (err) {
+      SoundFX.error();
+      toast(err.message, "err");
+    }
+  });
+
+  $("btnLogout").addEventListener("click", async () => {
+    if (!confirm("Telegram akkauntdan chiqmoqchimisiz?")) return;
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+      SoundFX.toggle(false);
+      toast("Akkauntdan chiqildi.", "info");
+      state.authModalPromptedOnce = false;
+      await refreshAll(false);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  // -------------------- Kanallar Events --------------------
+  $("btnOpenAddTarget").addEventListener("click", () => {
+    if (!state.auth?.authorized) return openAuthModal(true);
+    $("newTargetLink").value = "";
+    $("newTargetDefaultLink").value = "";
+    openModal("addTargetModal");
+  });
+
+  $("btnSubmitTarget").addEventListener("click", async () => {
+    const link = $("newTargetLink").value.trim();
+    const default_link = $("newTargetDefaultLink").value.trim();
+    if (!link) return toast("Kanal havolasini kiriting!", "err");
+    const btn = $("btnSubmitTarget");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/targets", {
+        method: "POST",
+        body: JSON.stringify({ link, default_link }),
+      });
+      SoundFX.success();
+      toast(`Qo'shildi: ${res.title}`, "ok");
+      closeModal("addTargetModal");
+      state.expandedTargets.add(res.chat_id);
+      await refreshAll(false);
+    } catch (err) {
+      SoundFX.error();
+      toast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btnSubmitSources").addEventListener("click", async () => {
+    const links = $("newSourceLinks").value.trim();
+    if (!links || !state.activeSourceTargetId) return toast("Manba linklarni kiriting!", "err");
+    const btn = $("btnSubmitSources");
+    btn.disabled = true;
+    const resBox = $("sourceAddResult");
+    resBox.classList.remove("hidden");
+    resBox.textContent = "Kanallar tekshirilmoqda va qo'shilmoqda...";
+
+    try {
+      const res = await api("/api/sources", {
+        method: "POST",
+        body: JSON.stringify({ target_chat_id: state.activeSourceTargetId, links }),
+      });
+      const lines = [];
+      if (res.added?.length) lines.push(`✅ Qo'shildi: ${res.added.length} ta kanal`);
+      if (res.skipped_limit) lines.push(`⚠️ Limit sababli o'tkazib yuborildi: ${res.skipped_limit} ta`);
+      if (res.errors?.length) {
+        lines.push(`❌ Xatoliklar (${res.errors.length}):`);
+        res.errors.forEach((e) => lines.push(`• ${e.link}: ${e.error}`));
+      }
+      resBox.innerHTML = lines.map(esc).join("<br/>");
+      if (res.added?.length) {
+        SoundFX.success();
+        state.expandedTargets.add(state.activeSourceTargetId);
+        $("newSourceLinks").value = "";
+        await refreshAll(false);
+      } else {
+        SoundFX.error();
+      }
+    } catch (err) {
+      resBox.textContent = `Xatolik: ${err.message}`;
+      SoundFX.error();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Delegated channel actions
+  $("targetsList").addEventListener("click", async (e) => {
+    const addSrcBtn = e.target.closest("[data-add-source-for]");
+    if (addSrcBtn) {
+      state.activeSourceTargetId = Number(addSrcBtn.dataset.addSourceFor);
+      const maxL = state.settings.max_sources_per_target || 30;
+      $("addSourceModalTitle").textContent = `${addSrcBtn.dataset.targetTitle} ← Manba qo'shish`;
+      $("addSourceModalSub").textContent = `Hozir: ${addSrcBtn.dataset.sourceCount}/${maxL}. Har bir qatorga bittadan kanal havolasi yozing.`;
+      $("sourceAddResult").classList.add("hidden");
+      openModal("addSourceModal");
+      return;
+    }
+
+    const expBtn = e.target.closest("[data-expand-target]");
+    if (expBtn) {
+      const id = Number(expBtn.dataset.expandTarget);
+      if (state.expandedTargets.has(id)) state.expandedTargets.delete(id);
+      else state.expandedTargets.add(id);
+      SoundFX.tap();
+      renderChannels();
+      return;
+    }
+
+    const delTgtBtn = e.target.closest("[data-del-target]");
+    if (delTgtBtn) {
+      const id = Number(delTgtBtn.dataset.delTarget);
+      if (!confirm("Qabul qiluvchi kanalni o'chirasizmi?")) return;
+      try {
+        await api(`/api/targets/${id}`, { method: "DELETE" });
+        SoundFX.tap();
+        toast("Kanal o'chirildi", "info");
+        await refreshAll(false);
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const delSrcBtn = e.target.closest("[data-del-source]");
+    if (delSrcBtn) {
+      const id = Number(delSrcBtn.dataset.delSource);
+      try {
+        await api(`/api/sources/${id}`, { method: "DELETE" });
+        SoundFX.tap();
+        toast("Manba kanal o'chirildi", "info");
+        await refreshAll(false);
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    }
+  });
+
+  $("targetsList").addEventListener("change", async (e) => {
+    const toggle = e.target.closest("[data-toggle-source]");
+    if (!toggle) return;
+    const id = Number(toggle.dataset.toggleSource);
+    try {
+      await api(`/api/sources/${id}/toggle`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: toggle.checked }),
+      });
+      SoundFX.toggle(toggle.checked);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  // -------------------- Link Settings Events --------------------
+  [
+    ["globalAutoVerify", "auto_verify_edit"],
+    ["globalReplaceAll", "replace_all_links"],
+    ["globalAddIfNone", "add_link_if_none"],
+  ].forEach(([elId, key]) => {
+    $(elId).addEventListener("change", async (e) => {
+      try {
+        await api("/api/settings", {
+          method: "PATCH",
+          body: JSON.stringify({ [key]: e.target.checked }),
+        });
+        SoundFX.toggle(e.target.checked);
+        toast("Sozlama saqlandi", "ok");
+        await refreshAll(false);
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+  });
+
+  $("btnSaveGlobalLink").addEventListener("click", async () => {
+    const val = $("globalDefaultLinkInput").value.trim();
+    try {
+      await api("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ default_new_link: val }),
+      });
+      SoundFX.success();
+      toast("Umumiy zaxira link saqlandi!", "ok");
+      await refreshAll(false);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("perChannelLinksList").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-save-target-link]");
+    if (!btn) return;
+    const id = Number(btn.dataset.saveTargetLink);
+    const input = document.querySelector(`[data-target-link-input="${id}"]`);
+    try {
+      await api(`/api/targets/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ default_link: input.value.trim() }),
+      });
+      SoundFX.success();
+      toast("Kanal linki saqlandi!", "ok");
+      await refreshAll(false);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("perChannelLinksList").addEventListener("change", async (e) => {
+    const cb = e.target.closest("[data-tgt-flag]");
+    if (!cb) return;
+    const id = Number(cb.dataset.tgtId);
+    const flag = cb.dataset.tgtFlag;
+    try {
+      await api(`/api/targets/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ [flag]: cb.checked }),
+      });
+      SoundFX.toggle(cb.checked);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("btnOpenAddRule").addEventListener("click", () => {
+    $("ruleOldUrl").value = "";
+    $("ruleNewUrl").value = "";
+    openModal("addRuleModal");
+  });
+
+  $("btnSubmitRule").addEventListener("click", async () => {
+    const old_url = $("ruleOldUrl").value.trim();
+    const new_url = $("ruleNewUrl").value.trim();
+    const target_chat_id = $("ruleTargetSelect").value;
+    if (!old_url || !new_url) return toast("Eski va yangi linkni kiriting!", "err");
+    try {
+      await api("/api/rules", {
+        method: "POST",
+        body: JSON.stringify({ old_url, new_url, target_chat_id }),
+      });
+      SoundFX.success();
+      toast("Link qoidasi qo'shildi!", "ok");
+      closeModal("addRuleModal");
+      await refreshAll(false);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("linkRulesList").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-rule]");
+    if (!btn) return;
+    try {
+      await api(`/api/rules/${btn.dataset.delRule}`, { method: "DELETE" });
+      SoundFX.tap();
+      toast("Qoida o'chirildi", "info");
+      await refreshAll(false);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  $("btnRunSimulate").addEventListener("click", async () => {
+    const text = $("simInputText").value;
+    const target_chat_id = $("simTargetSelect").value;
+    const out = $("simOutputBox");
+    try {
+      const res = await api("/api/links/simulate", {
+        method: "POST",
+        body: JSON.stringify({ text, target_chat_id }),
+      });
+      out.classList.remove("hidden");
+      out.innerHTML =
+        `<div style="font-size:11px;color:#6ee7b7;font-weight:700;margin-bottom:6px;">` +
+        `Almashtirildi: ${res.replaced_count} • Qo'shildi: ${res.added_default_link ? "Ha" : "Yo'q"} • Tekshiruv: ${res.link_verified ? "✅ OK" : "⚠️ Yo'q"}` +
+        `</div>` +
+        esc(res.result_text || "(bo'sh)");
+      SoundFX.success();
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+
+  // -------------------- Ishga tushirish --------------------
+  SnowFX.init();
+  renderProfile();
+  refreshAll(false);
+  connectWS();
+  setInterval(() => {
+    if (!state.wsConnected) refreshAll(false);
+  }, 12000);
+})();
+
+</script>
+</body>
+</html>
