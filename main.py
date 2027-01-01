@@ -278,6 +278,7 @@ class Database:
             await self._ensure_column("target_channels", "replace_all", "INTEGER DEFAULT 1")
             await self._ensure_column("target_channels", "add_if_none", "INTEGER DEFAULT 1")
             await self._ensure_column("target_channels", "auto_verify", "INTEGER DEFAULT 1")
+            await self._ensure_column("link_rules", "target_chat_id", "INTEGER")
             await self._ensure_column("processed_posts", "target_msg_id", "INTEGER")
             await self._ensure_column("processed_posts", "was_edited", "INTEGER DEFAULT 0")
             await self._ensure_column("processed_posts", "link_verified", "INTEGER DEFAULT 0")
